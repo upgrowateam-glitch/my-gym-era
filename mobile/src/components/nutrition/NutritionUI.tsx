@@ -1,6 +1,7 @@
 // Nutrition building blocks (FitZone gold): a food row with its values,
 // the calories + protein / carbs / fat summary, and a whole plan by meal.
 
+import { memo } from 'react';
 import { Pressable, Text, View, type ViewStyle } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
@@ -51,7 +52,7 @@ export function FoodPicture({ p, name, category, imageUrl, size = 46 }: {
 }
 
 /** One food: photo (or emoji), name, serving, calories and macros. */
-export function FoodRow({ p, food, onPress, right }: { p: Palette; food: Food; onPress?: () => void; right?: React.ReactNode }) {
+export const FoodRow = memo(function FoodRow({ p, food, onPress, right }: { p: Palette; food: Food; onPress?: () => void; right?: React.ReactNode }) {
   const body = (
     <>
       <FoodPicture p={p} name={food.name} category={food.categoryName} imageUrl={food.imageUrl} size={46} />
@@ -74,7 +75,7 @@ export function FoodRow({ p, food, onPress, right }: { p: Palette; food: Food; o
   return onPress ? (
     <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => [style, pressed && { backgroundColor: p.elevated }]}>{body}</Pressable>
   ) : <View style={style}>{body}</View>;
-}
+});
 
 /** Big calories number with protein / carbs / fat bars (share of calories). */
 export function TotalsCard({ p, totals, title = 'Daily total' }: { p: Palette; totals: Macros; title?: string }) {

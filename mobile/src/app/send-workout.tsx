@@ -3,7 +3,7 @@
 // Choose the user, a title and day, then the videos in order, each with a note
 // such as "3 sets × 12 reps". The server checks who may send to whom.
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -15,6 +15,7 @@ import { dayLabel, library, todayKey, workouts, type ExerciseDetails, type Worko
 import { DEFAULT_DETAILS, ExerciseFields } from '@/components/library/ExerciseFields';
 import { Filters, initialFilters, type FilterValue } from '@/components/filters/Filters';
 import { applyVideoFilters, videoFilterSections } from '@/components/library/videoFilters';
+import { PagedFooter, useVisibleCount } from '@/components/library/PagedFooter';
 import { RequireRole } from '@/components/RequireRole';
 import { BackPage } from '@/components/staff/BackPage';
 import { VideoCard } from '@/components/library/VideoCard';
@@ -35,15 +36,16 @@ interface Picked extends ExerciseDetails { video: WorkoutVideo; note: string }
 function SendWorkoutPage() {
   const params = useLocalSearchParams<{ userId?: string; videoId?: string }>();
   const { effectiveRole, user: me } = useAuth();
+  const trainerScoped = effectiveRole === 'trainer' || !can(me, 'view_users');
   const data = useApi(async () => {
     const [users, videos] = await Promise.all([
-      effectiveRole === 'trainer' || !can(me, 'view_users')
+      trainerScoped
         ? api.get<{ users: User[] }>('/api/trainer/users').then((r) => r.users)
         : api.get<{ users: User[] }>('/api/users', { role: 'client', archived: 'false' }).then((r) => r.users),
       library.videos(),
     ]);
     return { users: users.filter((u) => !u.isArchived), videos };
-  });
+  }, `send-workout:init:${effectiveRole ?? ''}:${trainerScoped}`);
 
   return (
     <BackPage p={p} kicker="WORKOUTS" title="Send a workout" maxWidth={900}>
@@ -79,14 +81,26 @@ function SendForm({ users, videos, userId: initialUser, videoId }: { users: User
   const [error, setError] = useState<string | null>(null);
 
   const chosenUser = users.find((u) => u.uid === userId) ?? null;
-  const uq = userSearch.trim().toLowerCase();
-  const userList = users.filter((u) => !uq || (u.displayName || '').toLowerCase().includes(uq) || u.email.toLowerCase().includes(uq));
+  const userList = useMemo(() => {
+    const uq = userSearch.trim().toLowerCase();
+    return users.filter((u) => !uq || (u.displayName || '').toLowerCase().includes(uq) || u.email.toLowerCase().includes(uq));
+  }, [users, userSearch]);
   // Categories for the filter come from the videos themselves.
-  const categories = [...new Map(videos.map((v) => [v.categoryId, { id: v.categoryId, name: v.categoryName, videoCount: 0 }])).values()]
-    .map((c) => ({ ...c, videoCount: videos.filter((v) => v.categoryId === c.id).length }));
-  const sections = videoFilterSections(categories, false);
-  const matches = applyVideoFilters(videos, filters, search);
-  const isPicked = (id: string) => picked.some((x) => x.video.id === id);
+  const categories = useMemo(() => {
+    const map = new Map<string, { id: string; name: string; videoCount: number }>();
+    for (const v of videos) {
+      const existing = map.get(v.categoryId);
+      if (existing) existing.videoCount += 1;
+      else map.set(v.categoryId, { id: v.categoryId, name: v.categoryName, videoCount: 1 });
+    }
+    return [...map.values()];
+  }, [videos]);
+  const sections = useMemo(() => videoFilterSections(categories, false), [categories]);
+  const matches = useMemo(() => applyVideoFilters(videos, filters, search), [videos, filters, search]);
+  const pickedSet = useMemo(() => new Set(picked.map((x) => x.video.id)), [picked]);
+  const filterKey = useMemo(() => `${search}|${JSON.stringify(filters)}`, [search, filters]);
+  const { limit, remaining, showMore, showAll } = useVisibleCount(matches.length, filterKey);
+  const visibleMatches = useMemo(() => matches.slice(0, limit), [matches, limit]);
   const minutes = picked.reduce((n, x) => n + x.video.durationMinutes, 0);
 
   const toggle = (v: WorkoutVideo) =>
@@ -193,8 +207,9 @@ function SendForm({ users, videos, userId: initialUser, videoId }: { users: User
             <Filters p={p} sections={sections} value={filters} onChange={setFilters} count={(v) => applyVideoFilters(videos, v, search).length} />
             {matches.length === 0 && <Text style={{ color: p.textSecondary }}>No videos match.</Text>}
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-              {matches.map((v) => <VideoCard key={v.id} p={p} video={v} compact selected={isPicked(v.id)} onPress={() => toggle(v)} />)}
+              {visibleMatches.map((v) => <VideoCard key={v.id} p={p} video={v} compact selected={pickedSet.has(v.id)} onPress={() => toggle(v)} />)}
             </View>
+            <PagedFooter p={p} remaining={remaining} onMore={showMore} onAll={showAll} />
           </View>
         )}
       </Card>

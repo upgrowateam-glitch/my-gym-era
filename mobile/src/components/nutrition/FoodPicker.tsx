@@ -1,7 +1,7 @@
 // "Add food to <meal>" popup (FitZone style): search and pick foods.
 // Stays open so several foods can be added; each tap adds 1 serving.
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { Food } from '@/lib/nutrition';
@@ -14,8 +14,19 @@ export function FoodPicker({ p, visible, title, foods, addedIds, onAdd, onClose 
   const [q, setQ] = useState('');
   const [category, setCategory] = useState('all');
   const s = q.trim().toLowerCase();
-  const categories = [...new Map(foods.map((f) => [f.categoryId, f.categoryName])).entries()];
-  const list = foods.filter((f) => (category === 'all' || f.categoryId === category) && (!s || f.name.toLowerCase().includes(s)));
+  const categories = useMemo(
+    () => [...new Map(foods.map((f) => [f.categoryId, f.categoryName])).entries()],
+    [foods],
+  );
+  const list = useMemo(
+    () => foods.filter((f) => (category === 'all' || f.categoryId === category) && (!s || f.name.toLowerCase().includes(s))),
+    [foods, category, s],
+  );
+  const addedCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const id of addedIds) counts.set(id, (counts.get(id) ?? 0) + 1);
+    return counts;
+  }, [addedIds]);
 
   return (
     <Modal transparent visible={visible} animationType="fade" onRequestClose={onClose} statusBarTranslucent>
@@ -44,10 +55,12 @@ export function FoodPicker({ p, visible, title, foods, addedIds, onAdd, onClose 
                 </Pressable>
               );
             }} />
-          <FlatList data={list} keyExtractor={(f) => f.id} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8, paddingBottom: 8 }}
+          <FlatList data={list} keyExtractor={(f) => f.id} keyboardShouldPersistTaps="handled"
+            initialNumToRender={14} maxToRenderPerBatch={10} windowSize={5} removeClippedSubviews
+            contentContainerStyle={{ gap: 8, paddingBottom: 8 }}
             ListEmptyComponent={<Text style={{ color: p.textSecondary, textAlign: 'center', paddingVertical: 20 }}>No foods match.</Text>}
             renderItem={({ item }) => {
-              const count = addedIds.filter((id) => id === item.id).length;
+              const count = addedCounts.get(item.id) ?? 0;
               return (
                 <FoodRow p={p} food={item} onPress={() => onAdd(item)} right={
                   <View style={{ width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: count ? '#4ADE80' : p.accent }}>

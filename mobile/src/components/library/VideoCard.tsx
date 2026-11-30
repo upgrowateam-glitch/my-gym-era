@@ -1,6 +1,7 @@
 // One workout video as a card: cover picture, duration, title, category,
 // difficulty and body parts. Used in the Library and when choosing videos.
 
+import { memo } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
@@ -15,7 +16,7 @@ export function VideoThumb({ p, video, height = 150 }: {
   return (
     <View style={{ height, backgroundColor: p.elevated, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
       {video.thumbnailUrl
-        ? <Image source={{ uri: video.thumbnailUrl }} style={{ position: 'absolute', inset: 0 }} contentFit="cover" />
+        ? <Image source={{ uri: video.thumbnailUrl }} style={{ position: 'absolute', inset: 0 }} contentFit="cover" transition={100} cachePolicy="memory-disk" recyclingKey={video.thumbnailUrl} />
         : <Ionicons name={hasVideo ? 'film-outline' : 'barbell-outline'} size={small ? 24 : 34} color={hasVideo ? p.textSecondary : p.accent} />}
       {hasVideo && (
         <View style={{ position: 'absolute', alignItems: 'center', justifyContent: 'center', width: small ? 28 : 44, height: small ? 28 : 44, borderRadius: 22, backgroundColor: 'rgba(0,0,0,0.55)' }}>
@@ -50,7 +51,7 @@ export function DifficultyBadge({ value }: { value: WorkoutVideo['difficulty'] }
   );
 }
 
-export function VideoCard({ p, video, onPress, selected, compact }: {
+export const VideoCard = memo(function VideoCard({ p, video, onPress, selected, compact }: {
   p: Palette; video: WorkoutVideo; onPress: () => void; selected?: boolean; compact?: boolean;
 }) {
   return (
@@ -77,4 +78,4 @@ export function VideoCard({ p, video, onPress, selected, compact }: {
       </View>
     </Pressable>
   );
-}
+});

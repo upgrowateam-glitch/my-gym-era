@@ -27,7 +27,7 @@ function shift(date: string, n: number) {
 export default function Today() {
   const today = todayKey();
   const [date, setDate] = useState(today);
-  const diet = useApi(() => plansApi.of('me').then((r) => r.current));
+  const diet = useApi(() => plansApi.of('me').then((r) => r.current), 'nutrition-plans:current:me');
   return (
     // key: each date loads on its own (a fresh screen for each day).
     <DayScreen key={date} date={date} setDate={setDate} diet={diet} />
@@ -39,7 +39,7 @@ function DayScreen({ date, setDate, diet }: {
   diet: ReturnType<typeof useApi<Awaited<ReturnType<typeof plansApi.of>>['current']>>;
 }) {
   const today = todayKey();
-  const day = useApi(() => todayApi.day('me', date));
+  const day = useApi(() => todayApi.day('me', date), `today:day:${date}`);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const future = date > today;

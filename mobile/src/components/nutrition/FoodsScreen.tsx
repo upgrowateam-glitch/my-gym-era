@@ -3,30 +3,28 @@
 // serving. Super Admin and Admins also add / edit / delete foods and manage
 // categories (canEdit). "Send a nutrition plan" for staff who may send.
 
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { router } from 'expo-router';
 import { useApi } from '@/lib/useApi';
 import { FOOD_DIETS, foodsApi } from '@/lib/nutrition';
 import { Filters, initialFilters, matches, type FilterSection, type FilterValue } from '@/components/filters/Filters';
 import { Button, Empty, Field, Notice, type Palette } from '@/components/ui/UI';
 import { Kpi, KpiRow, Loading } from '@/components/staff/DashboardUI';
 import { CategoryManager } from '@/components/library/CategoryManager';
+import { PagedFooter, useVisibleCount } from '@/components/library/PagedFooter';
 import { FoodRow } from './NutritionUI';
 
+const band = (n: number, low: number, high: number) => (n < low ? 'low' : n >= high ? 'high' : 'mid');
+
 export function FoodsScreen({ p, canEdit, canSend }: { p: Palette; canEdit: boolean; canSend: boolean }) {
-  const cats = useApi(foodsApi.categories);
-  const foods = useApi(foodsApi.foods);
+  const cats = useApi(foodsApi.categories, 'nutrition:categories');
+  const foods = useApi(foodsApi.foods, 'nutrition:foods');
   const [search, setSearch] = useState('');
   const [showCats, setShowCats] = useState(false);
-  // Back from adding / editing a food: refresh the list quietly.
-  const [seenOnce, setSeenOnce] = useState(false);
-  useFocusEffect(useCallback(() => {
-    if (seenOnce) { void foods.reload(); void cats.reload(); } else setSeenOnce(true);
-  }, [seenOnce])); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const all = foods.data ?? [];
-  const sections: FilterSection[] = [
+  const all = useMemo(() => foods.data ?? [], [foods.data]);
+  const sections: FilterSection[] = useMemo(() => [
     { key: 'category', title: 'Category', options: (cats.data ?? []).map((c) => ({ value: c.id, label: `${c.name} (${c.foodCount})` })) },
     { key: 'diet', title: 'Food type', options: FOOD_DIETS.map((d) => ({ value: d.value, label: d.label, color: d.color })) },
     { key: 'protein', title: 'Protein per serving', options: [
@@ -38,10 +36,9 @@ export function FoodsScreen({ p, canEdit, canSend }: { p: Palette; canEdit: bool
     { key: 'sort', title: 'Sort by', single: true, defaultValue: 'name', options: [
       { value: 'name', label: 'Name A–Z' }, { value: 'protein', label: 'Most protein' }, { value: 'calories', label: 'Fewest calories' },
     ] },
-  ];
+  ], [cats.data]);
   const [filters, setFilters] = useState<FilterValue>(() => initialFilters(sections));
-  const band = (n: number, low: number, high: number) => (n < low ? 'low' : n >= high ? 'high' : 'mid');
-  const apply = (v: FilterValue) => {
+  const apply = useCallback((v: FilterValue) => {
     const q = search.trim().toLowerCase();
     const sort = v.sort?.[0] ?? 'name';
     return all
@@ -49,8 +46,12 @@ export function FoodsScreen({ p, canEdit, canSend }: { p: Palette; canEdit: bool
         && matches(v, 'protein', (b) => band(f.protein, 5, 15) === b) && matches(v, 'calories', (b) => band(f.calories, 100, 250.0001) === b)
         && (!q || f.name.toLowerCase().includes(q) || f.categoryName.toLowerCase().includes(q)))
       .sort((a, b) => (sort === 'protein' ? b.protein - a.protein : sort === 'calories' ? a.calories - b.calories : a.name.localeCompare(b.name)));
-  };
-  const shown = apply(filters);
+  }, [all, search]);
+  const shown = useMemo(() => apply(filters), [apply, filters]);
+  const highProteinCount = useMemo(() => all.filter((f) => f.protein >= 15).length, [all]);
+  const filterKey = useMemo(() => `${search}|${JSON.stringify(filters)}`, [search, filters]);
+  const { limit, remaining, showMore, showAll } = useVisibleCount(shown.length, filterKey);
+  const visible = useMemo(() => shown.slice(0, limit), [shown, limit]);
 
   return (
     <View style={{ gap: 14 }}>
@@ -58,7 +59,7 @@ export function FoodsScreen({ p, canEdit, canSend }: { p: Palette; canEdit: bool
         <Kpi minWidth={140} icon="nutrition-outline" label="Foods" value={foods.data ? all.length : undefined} note="Values per serving" />
         <Kpi minWidth={140} icon="albums-outline" label="Categories" value={cats.data?.length}
           onPress={canEdit ? () => setShowCats(!showCats) : undefined} note={canEdit ? 'Tap to manage' : undefined} />
-        <Kpi minWidth={140} icon="barbell-outline" label="High protein" value={foods.data ? all.filter((f) => f.protein >= 15).length : undefined}
+        <Kpi minWidth={140} icon="barbell-outline" label="High protein" value={foods.data ? highProteinCount : undefined}
           note="15 g or more per serving" onPress={() => setFilters({ ...filters, protein: ['high'], sort: ['protein'] })} />
       </KpiRow>
 
@@ -98,12 +99,13 @@ export function FoodsScreen({ p, canEdit, canSend }: { p: Palette; canEdit: bool
         </View>
       )}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-        {shown.map((f) => (
+        {visible.map((f) => (
           <View key={f.id} style={{ flexGrow: 1, flexBasis: 340, maxWidth: 620 }}>
             <FoodRow p={p} food={f} onPress={canEdit ? () => router.push({ pathname: '/food-form', params: { id: f.id } }) : undefined} />
           </View>
         ))}
       </View>
+      <PagedFooter p={p} remaining={remaining} onMore={showMore} onAll={showAll} />
     </View>
   );
 }

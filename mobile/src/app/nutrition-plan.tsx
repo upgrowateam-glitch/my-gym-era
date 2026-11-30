@@ -33,15 +33,16 @@ export default function NutritionPlanRoute() {
 function NutritionPlanPage() {
   const params = useLocalSearchParams<{ userId?: string }>();
   const { effectiveRole, user: me } = useAuth();
+  const trainerScoped = effectiveRole === 'trainer' || !can(me, 'view_users');
   const data = useApi(async () => {
     const [users, foods] = await Promise.all([
-      effectiveRole === 'trainer' || !can(me, 'view_users')
+      trainerScoped
         ? api.get<{ users: User[] }>('/api/trainer/users').then((r) => r.users)
         : api.get<{ users: User[] }>('/api/users', { role: 'client', archived: 'false' }).then((r) => r.users),
       foodsApi.foods(),
     ]);
     return { users: users.filter((u) => !u.isArchived), foods };
-  });
+  }, `nutrition-plan:init:${effectiveRole ?? ''}:${trainerScoped}`);
   const [userId, setUserId] = useState<string | null>(params.userId ?? null);
   const users = data.data?.users ?? [];
   const chosen = users.find((u) => u.uid === userId) ?? (users.length === 1 ? users[0] : null);

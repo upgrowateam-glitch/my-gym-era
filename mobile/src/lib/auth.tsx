@@ -6,6 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AppState, Platform } from 'react-native';
 import { api, ApiError, setAuthToken, setSessionInvalidHandler, type SessionInvalidReason } from './api';
 import { getItem, removeItem, setItem } from './storage';
+import { invalidateApiCache } from './useApi';
 import type { Role, Session, User } from './types';
 
 const TOKEN_KEY = 'mge_token';
@@ -55,6 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const clearSession = useCallback(async () => {
     sessionEpochRef.current += 1;
+    invalidateApiCache();
     setAuthToken(null);
     applyUser(null);
     setMasqState(null);
@@ -101,6 +103,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const startSession = useCallback(async (session: Session) => {
     sessionEpochRef.current += 1;
+    invalidateApiCache();
     setAuthToken(session.token);
     await Promise.all([setItem(TOKEN_KEY, session.token), removeItem(MASQUERADE_KEY)]);
     setMasqState(null);

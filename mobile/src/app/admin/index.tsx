@@ -52,7 +52,7 @@ export default function AdminDashboard() {
       foodsApi.categories().then((r) => r.length),
     ]);
     return { stats, trainers, users, categories, videos: videos.length, minutes: videos.reduce((n, v) => n + v.durationMinutes, 0), foods, foodCategories };
-  });
+  }, `dashboard:admin:${viewUsers}`);
   const d = data.data;
 
   const [width, setWidth] = useState(0);

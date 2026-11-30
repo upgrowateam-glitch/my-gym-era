@@ -10,7 +10,7 @@ import { Loading } from '@/components/staff/DashboardUI';
 import { USER as p } from '@/theme/palettes';
 
 export default function UserWorkouts() {
-  const data = useApi(() => workouts.of('me'));
+  const data = useApi(() => workouts.of('me'), 'workouts:me');
   const list = data.data ?? [];
   const done = list.filter((w) => w.completed).length;
   return (

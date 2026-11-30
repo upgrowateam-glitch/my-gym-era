@@ -2,6 +2,7 @@
 // Types, labels and server calls. The server checks who may do what.
 
 import { api } from './api';
+import { cachedFetch, invalidateApiCache } from './useApi';
 import { uploadInPieces, type PickedFile } from './upload';
 import type { IconName } from '@/components/ui/UI';
 
@@ -144,27 +145,73 @@ export function dayLabel(date: string) {
 
 // ── Server calls ────────────────────────────────────────────────────────────
 
+const LIBRARY_STALE_MS = 60_000;
+
+const clearLibraryCaches = () => {
+  invalidateApiCache('library:');
+  invalidateApiCache('send-workout:');
+  invalidateApiCache('weekly-plan:');
+  invalidateApiCache('dashboard:');
+};
+
+const clearWorkoutCaches = () => {
+  invalidateApiCache('workouts:');
+  invalidateApiCache('today:');
+  invalidateApiCache('weekly-plan:');
+  invalidateApiCache('dashboard:');
+};
+
 export const library = {
-  categories: () => api.get<{ categories: Category[] }>('/api/library/categories').then((r) => r.categories),
-  addCategory: (name: string) => api.post<{ category: Category }>('/api/library/categories', { name }),
-  renameCategory: (id: string, name: string) => api.patch<{ category: Category }>(`/api/library/categories/${id}`, { name }),
-  deleteCategory: (id: string) => api.delete<{ ok: true }>(`/api/library/categories/${id}`),
-  videos: () => api.get<{ videos: WorkoutVideo[] }>('/api/library/videos').then((r) => r.videos),
+  categories: () => cachedFetch('library:categories', () => api.get<{ categories: Category[] }>('/api/library/categories').then((r) => r.categories), LIBRARY_STALE_MS),
+  addCategory: async (name: string) => {
+    const res = await api.post<{ category: Category }>('/api/library/categories', { name });
+    clearLibraryCaches();
+    return res;
+  },
+  renameCategory: async (id: string, name: string) => {
+    const res = await api.patch<{ category: Category }>(`/api/library/categories/${id}`, { name });
+    clearLibraryCaches();
+    return res;
+  },
+  deleteCategory: async (id: string) => {
+    const res = await api.delete<{ ok: true }>(`/api/library/categories/${id}`);
+    clearLibraryCaches();
+    return res;
+  },
+  videos: () => cachedFetch('library:videos', () => api.get<{ videos: WorkoutVideo[] }>('/api/library/videos').then((r) => r.videos), LIBRARY_STALE_MS),
   video: (id: string) => api.get<{ video: WorkoutVideo }>(`/api/library/videos/${id}`).then((r) => r.video),
-  saveVideo: (id: string | null, video: object) => (id
-    ? api.put<{ video: WorkoutVideo }>(`/api/library/videos/${id}`, { video })
-    : api.post<{ video: WorkoutVideo }>('/api/library/videos', { video })).then((r) => r.video),
-  deleteVideo: (id: string) => api.delete<{ ok: true }>(`/api/library/videos/${id}`),
+  saveVideo: async (id: string | null, video: object) => {
+    const res = await (id
+      ? api.put<{ video: WorkoutVideo }>(`/api/library/videos/${id}`, { video })
+      : api.post<{ video: WorkoutVideo }>('/api/library/videos', { video })).then((r) => r.video);
+    clearLibraryCaches();
+    return res;
+  },
+  deleteVideo: async (id: string) => {
+    const res = await api.delete<{ ok: true }>(`/api/library/videos/${id}`);
+    clearLibraryCaches();
+    return res;
+  },
 };
 
 export const workouts = {
   of: (userId: string) => api.get<{ workouts: Workout[] }>('/api/workouts', { userId }).then((r) => r.workouts),
   get: (id: string) => api.get<{ workout: Workout }>(`/api/workouts/${id}`).then((r) => r.workout),
-  send: (body: { userId: string; title: string; date: string; note: string; items: ExerciseInput[] }) =>
-    api.post<{ workout: Workout }>('/api/workouts', body).then((r) => r.workout),
-  cancel: (id: string) => api.delete<{ ok: true }>(`/api/workouts/${id}`),
-  setDone: (id: string, itemId: string, done: boolean) =>
-    api.patch<{ workout: Workout }>(`/api/workouts/${id}/items/${itemId}`, { done }).then((r) => r.workout),
+  send: async (body: { userId: string; title: string; date: string; note: string; items: ExerciseInput[] }) => {
+    const res = await api.post<{ workout: Workout }>('/api/workouts', body).then((r) => r.workout);
+    clearWorkoutCaches();
+    return res;
+  },
+  cancel: async (id: string) => {
+    const res = await api.delete<{ ok: true }>(`/api/workouts/${id}`);
+    clearWorkoutCaches();
+    return res;
+  },
+  setDone: async (id: string, itemId: string, done: boolean) => {
+    const res = await api.patch<{ workout: Workout }>(`/api/workouts/${id}/items/${itemId}`, { done }).then((r) => r.workout);
+    clearWorkoutCaches();
+    return res;
+  },
 };
 
 // ── Weekly plans and the daily follow-up (Phase 7) ─────────────────────────
@@ -184,17 +231,27 @@ export interface DaySummary { date: string; exercisesPlanned: number; exercisesD
 export const weeklyApi = {
   of: (userId: string) => api.get<{ current: WeeklyPlan | null; history: WeeklyPlan[] }>('/api/weekly-plans', { userId }),
   get: (id: string) => api.get<{ plan: WeeklyPlan }>(`/api/weekly-plans/${id}`).then((r) => r.plan),
-  send: (body: { userId: string; title: string; startDate: string; weeks: number; note: string;
-    days: { weekday: number; rest: boolean; title: string; items: ExerciseInput[] }[] }) =>
-    api.post<{ plan: WeeklyPlan; workoutsCreated: number }>('/api/weekly-plans', body),
-  remove: (id: string) => api.delete<{ ok: true }>(`/api/weekly-plans/${id}`),
+  send: async (body: { userId: string; title: string; startDate: string; weeks: number; note: string;
+    days: { weekday: number; rest: boolean; title: string; items: ExerciseInput[] }[] }) => {
+    const res = await api.post<{ plan: WeeklyPlan; workoutsCreated: number }>('/api/weekly-plans', body);
+    clearWorkoutCaches();
+    return res;
+  },
+  remove: async (id: string) => {
+    const res = await api.delete<{ ok: true }>(`/api/weekly-plans/${id}`);
+    clearWorkoutCaches();
+    return res;
+  },
 };
 
 export const todayApi = {
   day: (userId: string, date: string) =>
     api.get<{ date: string; workouts: Workout[]; mealsDone: { meal: string; doneAt: string }[] }>('/api/today', { userId, date }),
-  tickMeal: (date: string, meal: string, done: boolean) =>
-    api.put<{ date: string; mealsDone: { meal: string; doneAt: string }[] }>('/api/today/meals', { date, meal, done }),
+  tickMeal: async (date: string, meal: string, done: boolean) => {
+    const res = await api.put<{ date: string; mealsDone: { meal: string; doneAt: string }[] }>('/api/today/meals', { date, meal, done });
+    invalidateApiCache('today:');
+    return res;
+  },
   summary: (userId: string, days = 7) => api.get<{ days: DaySummary[] }>('/api/today/summary', { userId, days }).then((r) => r.days),
 };
 

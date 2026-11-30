@@ -2,6 +2,7 @@
 // Food values are for ONE serving. The server checks who may do what.
 
 import { api } from './api';
+import { cachedFetch, invalidateApiCache } from './useApi';
 import type { IconName } from '@/components/ui/UI';
 
 export type Meal = 'breakfast' | 'mid_morning' | 'lunch' | 'pre_workout' | 'post_workout' | 'evening_snack' | 'dinner';
@@ -109,24 +110,77 @@ export function totalOf(items: { servings: number; calories: number; protein: nu
 /** Last loaded food list and categories, so opening a food is instant. */
 export const foodCache: { foods: Food[] | null; categories: FoodCategory[] | null } = { foods: null, categories: null };
 
+const NUTRITION_STALE_MS = 60_000;
+
+const clearFoodCaches = () => {
+  invalidateApiCache('nutrition:');
+  invalidateApiCache('nutrition-plan:');
+  invalidateApiCache('dashboard:');
+};
+
 export const foodsApi = {
-  categories: () => api.get<{ categories: FoodCategory[] }>('/api/nutrition/categories').then((r) => (foodCache.categories = r.categories)),
-  addCategory: (name: string) => api.post<{ category: FoodCategory }>('/api/nutrition/categories', { name }),
-  renameCategory: (id: string, name: string) => api.patch<{ category: FoodCategory }>(`/api/nutrition/categories/${id}`, { name }),
-  deleteCategory: (id: string) => api.delete<{ ok: true }>(`/api/nutrition/categories/${id}`),
-  foods: () => api.get<{ foods: Food[] }>('/api/nutrition/foods').then((r) => (foodCache.foods = r.foods)),
-  photoCredits: () => api.get<{ credits: { food: string; author: string; license: string; source: string }[] }>('/api/nutrition/photo-credits').then((r) => r.credits),
+  categories: () => cachedFetch(
+    'nutrition:categories',
+    () => api.get<{ categories: FoodCategory[] }>('/api/nutrition/categories').then((r) => (foodCache.categories = r.categories)),
+    NUTRITION_STALE_MS,
+  ),
+  addCategory: async (name: string) => {
+    const res = await api.post<{ category: FoodCategory }>('/api/nutrition/categories', { name });
+    clearFoodCaches();
+    return res;
+  },
+  renameCategory: async (id: string, name: string) => {
+    const res = await api.patch<{ category: FoodCategory }>(`/api/nutrition/categories/${id}`, { name });
+    clearFoodCaches();
+    return res;
+  },
+  deleteCategory: async (id: string) => {
+    const res = await api.delete<{ ok: true }>(`/api/nutrition/categories/${id}`);
+    clearFoodCaches();
+    return res;
+  },
+  foods: () => cachedFetch(
+    'nutrition:foods',
+    () => api.get<{ foods: Food[] }>('/api/nutrition/foods').then((r) => (foodCache.foods = r.foods)),
+    NUTRITION_STALE_MS,
+  ),
+  photoCredits: () => cachedFetch(
+    'nutrition:credits',
+    () => api.get<{ credits: { food: string; author: string; license: string; source: string }[] }>('/api/nutrition/photo-credits').then((r) => r.credits),
+    300_000,
+  ),
   food: (id: string) => api.get<{ food: Food }>(`/api/nutrition/foods/${id}`).then((r) => r.food),
-  saveFood: (id: string | null, food: object) => (id
-    ? api.put<{ food: Food }>(`/api/nutrition/foods/${id}`, { food })
-    : api.post<{ food: Food }>('/api/nutrition/foods', { food })).then((r) => r.food),
-  deleteFood: (id: string) => api.delete<{ ok: true }>(`/api/nutrition/foods/${id}`),
+  saveFood: async (id: string | null, food: object) => {
+    const res = await (id
+      ? api.put<{ food: Food }>(`/api/nutrition/foods/${id}`, { food })
+      : api.post<{ food: Food }>('/api/nutrition/foods', { food })).then((r) => r.food);
+    clearFoodCaches();
+    return res;
+  },
+  deleteFood: async (id: string) => {
+    const res = await api.delete<{ ok: true }>(`/api/nutrition/foods/${id}`);
+    clearFoodCaches();
+    return res;
+  },
 };
 
 export const plansApi = {
   of: (userId: string) => api.get<{ current: NutritionPlan | null; history: NutritionPlan[] }>('/api/nutrition/plans', { userId }),
   get: (id: string) => api.get<{ plan: NutritionPlan }>(`/api/nutrition/plans/${id}`).then((r) => r.plan),
-  send: (body: { userId: string; title: string; note: string; mealTimes: Partial<Record<Meal, string>>; items: { foodId: string; meal: Meal; servings: number; note: string }[] }) =>
-    api.post<{ plan: NutritionPlan }>('/api/nutrition/plans', body).then((r) => r.plan),
-  remove: (id: string) => api.delete<{ ok: true }>(`/api/nutrition/plans/${id}`),
+  send: async (body: { userId: string; title: string; note: string; mealTimes: Partial<Record<Meal, string>>; items: { foodId: string; meal: Meal; servings: number; note: string }[] }) => {
+    const res = await api.post<{ plan: NutritionPlan }>('/api/nutrition/plans', body).then((r) => r.plan);
+    invalidateApiCache('nutrition-plans:');
+    invalidateApiCache('today:');
+    invalidateApiCache('weekly-plan:');
+    invalidateApiCache('dashboard:');
+    return res;
+  },
+  remove: async (id: string) => {
+    const res = await api.delete<{ ok: true }>(`/api/nutrition/plans/${id}`);
+    invalidateApiCache('nutrition-plans:');
+    invalidateApiCache('today:');
+    invalidateApiCache('weekly-plan:');
+    invalidateApiCache('dashboard:');
+    return res;
+  },
 };

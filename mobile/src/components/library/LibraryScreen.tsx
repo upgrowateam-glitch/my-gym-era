@@ -4,7 +4,7 @@
 // add / edit / delete videos and manage categories (canEdit). Trainers get
 // "Send a workout". The server checks the same rules.
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useApi } from '@/lib/useApi';
@@ -13,20 +13,33 @@ import { Filters, initialFilters, type FilterValue } from '@/components/filters/
 import { applyVideoFilters, videoFilterSections } from './videoFilters';
 import { Button, Empty, Field, Notice, type Palette } from '@/components/ui/UI';
 import { Kpi, KpiRow, Loading } from '@/components/staff/DashboardUI';
+import { PagedFooter, useVisibleCount } from './PagedFooter';
 import { VideoCard } from './VideoCard';
 import { CategoryManager } from './CategoryManager';
 
 export function LibraryScreen({ p, canEdit, canSend }: { p: Palette; canEdit: boolean; canSend: boolean }) {
-  const cats = useApi(library.categories);
-  const vids = useApi(library.videos);
+  const cats = useApi(library.categories, 'library:categories');
+  const vids = useApi(library.videos, 'library:videos');
   const [search, setSearch] = useState('');
   const [showCats, setShowCats] = useState(false);
 
-  const videos = vids.data ?? [];
-  const sections = videoFilterSections(cats.data);
+  const videos = useMemo(() => vids.data ?? [], [vids.data]);
+  const sections = useMemo(() => videoFilterSections(cats.data), [cats.data]);
   const [filters, setFilters] = useState<FilterValue>(() => initialFilters(sections));
-  const shown = applyVideoFilters(videos, filters, search);
-  const totalMinutes = videos.reduce((n, v) => n + v.durationMinutes, 0);
+  const shown = useMemo(() => applyVideoFilters(videos, filters, search), [videos, filters, search]);
+  const { totalMinutes, ytCount, upCount, noneCount } = useMemo(() => {
+    let mins = 0; let yt = 0; let up = 0; let none = 0;
+    for (const v of videos) {
+      mins += v.durationMinutes;
+      if (v.source === 'youtube') yt += 1;
+      else if (v.source === 'upload') up += 1;
+      else none += 1;
+    }
+    return { totalMinutes: mins, ytCount: yt, upCount: up, noneCount: none };
+  }, [videos]);
+  const filterKey = useMemo(() => `${search}|${JSON.stringify(filters)}`, [search, filters]);
+  const { limit, remaining, showMore, showAll } = useVisibleCount(shown.length, filterKey);
+  const visible = useMemo(() => shown.slice(0, limit), [shown, limit]);
 
   return (
     <View style={{ gap: 14 }}>
@@ -35,8 +48,8 @@ export function LibraryScreen({ p, canEdit, canSend }: { p: Palette; canEdit: bo
           note={vids.data ? `${Math.round(totalMinutes / 60 * 10) / 10} hours in total` : undefined} />
         <Kpi minWidth={140} icon="albums-outline" label="Categories" value={cats.data?.length}
           onPress={canEdit ? () => setShowCats(!showCats) : undefined} note={canEdit ? 'Tap to manage' : undefined} />
-        <Kpi minWidth={140} icon="logo-youtube" label="YouTube / uploaded" value={vids.data ? videos.filter((v) => v.source === 'youtube').length : undefined}
-          note={vids.data ? `${videos.filter((v) => v.source === 'upload').length} uploaded · ${videos.filter((v) => !v.source).length} no video` : undefined} />
+        <Kpi minWidth={140} icon="logo-youtube" label="YouTube / uploaded" value={vids.data ? ytCount : undefined}
+          note={vids.data ? `${upCount} uploaded · ${noneCount} no video` : undefined} />
       </KpiRow>
 
       <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
@@ -74,8 +87,9 @@ export function LibraryScreen({ p, canEdit, canSend }: { p: Palette; canEdit: bo
         </View>
       )}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-        {shown.map((v) => <VideoCard key={v.id} p={p} video={v} onPress={() => router.push(`/video/${v.id}`)} />)}
+        {visible.map((v) => <VideoCard key={v.id} p={p} video={v} onPress={() => router.push(`/video/${v.id}`)} />)}
       </View>
+      <PagedFooter p={p} remaining={remaining} onMore={showMore} onAll={showAll} />
     </View>
   );
 }

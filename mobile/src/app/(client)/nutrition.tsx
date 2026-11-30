@@ -12,7 +12,7 @@ import { Loading } from '@/components/staff/DashboardUI';
 import { USER as p } from '@/theme/palettes';
 
 export default function UserNutrition() {
-  const data = useApi(() => plansApi.of('me'));
+  const data = useApi(() => plansApi.of('me'), 'nutrition-plans:me');
   const current = data.data?.current ?? null;
   const history = data.data?.history ?? [];
   return (
@@ -45,8 +45,10 @@ export default function UserNutrition() {
           <SectionTitle p={p}>Earlier plans</SectionTitle>
           {history.map((h) => (
             <Pressable key={h.id} onPress={() => router.push(`/nutrition/${h.id}`)} accessibilityRole="button"
-              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 16, borderWidth: 1,
-                borderColor: p.border, backgroundColor: pressed ? p.elevated : p.card })}>
+              style={({ pressed }) => ({
+                flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 16, borderWidth: 1,
+                borderColor: p.border, backgroundColor: pressed ? p.elevated : p.card
+              })}>
               <Ionicons name="document-text-outline" size={20} color={p.textSecondary} />
               <View style={{ flex: 1 }}>
                 <Text style={{ color: p.text, fontWeight: '700' }} numberOfLines={1}>{h.title}</Text>

@@ -26,7 +26,7 @@ const thisMonth = (n?: number) => (n === undefined ? undefined : n ? `+${fmt(n)}
 export default function SuperAdminDashboard() {
   const { user } = useAuth();
   const { switchToTrainer } = useMasqueradeSwitch();
-  const overview = useApi(() => api.get<SuperOverview>('/api/admin/overview'));
+  const overview = useApi(() => api.get<SuperOverview>('/api/admin/overview'), 'dashboard:super-admin');
   const d = overview.data;
   const [width, setWidth] = useState(0);
   const twoCols = width >= TWO_COLUMNS_MIN;

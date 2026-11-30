@@ -13,8 +13,8 @@ import { USER as p } from '@/theme/palettes';
 
 export default function UserHome() {
   const { user } = useAuth();
-  const list = useApi(() => workouts.of('me'));
-  const diet = useApi(() => plansApi.of('me'));
+  const list = useApi(() => workouts.of('me'), 'workouts:me');
+  const diet = useApi(() => plansApi.of('me'), 'nutrition-plans:me');
   if (!user) return null;
   const today = todayKey();
   const todays = (list.data ?? []).filter((w) => w.date === today);

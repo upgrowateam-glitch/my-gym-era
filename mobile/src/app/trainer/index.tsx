@@ -29,7 +29,7 @@ export default function TrainerDashboard() {
       api.get<{ users: TrainerUser[] }>('/api/trainer/users'),
     ]);
     return { stats, users: list.users };
-  });
+  }, `dashboard:trainer:${user?.uid ?? ''}`);
   const d = data.data;
 
   const [width, setWidth] = useState(0);
