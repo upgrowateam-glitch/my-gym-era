@@ -5,6 +5,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
 import { api, ApiError, setAuthToken, setSessionInvalidHandler, type SessionInvalidReason } from './api';
+import { connectChatSocket, disconnectChatSocket } from './socket';
 import { getItem, removeItem, setItem } from './storage';
 import { invalidateApiCache } from './useApi';
 import type { Role, Session, User } from './types';
@@ -56,6 +57,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const clearSession = useCallback(async () => {
     sessionEpochRef.current += 1;
+    disconnectChatSocket();
     invalidateApiCache();
     setAuthToken(null);
     applyUser(null);
@@ -81,6 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setAuthToken(saved);
           const res = await api.get<{ user: User }>('/api/auth/me');
           if (sessionEpochRef.current !== epoch) return;
+          connectChatSocket(saved);
           applyUser(res.user);
           if (savedMasq === 'trainer' && canSwitchToTrainer(res.user)) {
             setMasqState('trainer');
@@ -89,7 +92,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
         }
       } catch (e) {
-        if (e instanceof ApiError && e.status === 0) {
+      if (e instanceof ApiError && e.status === 0) {
+          // Offline at startup: keep token and let Socket.IO retry in the background when network returns.
+          const savedToken = await getItem(TOKEN_KEY);
+          if (savedToken) connectChatSocket(savedToken);
           setNotice(e.message); // server unreachable: keep the token for next time
         } else {
           await clearSession();
@@ -105,6 +111,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     sessionEpochRef.current += 1;
     invalidateApiCache();
     setAuthToken(session.token);
+    connectChatSocket(session.token);
     await Promise.all([setItem(TOKEN_KEY, session.token), removeItem(MASQUERADE_KEY)]);
     setMasqState(null);
     setNotice(null);

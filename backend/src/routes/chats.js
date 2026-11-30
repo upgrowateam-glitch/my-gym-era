@@ -16,7 +16,9 @@ import { Router } from 'express';
 import { query, withTransaction } from '../db.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
-import { emitToChat } from '../realtime.js';
+import {
+  emitDeliveryForRows, emitToChat, isChatRecipientOnline, markPendingDeliveredForUser,
+} from '../realtime.js';
 import { canActAsTrainer, hasPermission, isStaffFor } from '../users/userModel.js';
 import * as v from '../validate.js';
 
@@ -45,7 +47,10 @@ const toMessage = (r) => ({
   text: r.text,
   imageUrl: r.image_url,
   timestamp: r.sent_at,
+  deliveredAt: r.delivered_at ?? null,
+  readAt: r.read_at ?? null,
   isRead: r.is_read,
+  status: r.is_read ? 'read' : r.delivered_at ? 'delivered' : 'sent',
 });
 
 const emptyChat = (client) => ({
@@ -56,6 +61,9 @@ const emptyChat = (client) => ({
 chatsRouter.get('/', requireRole('admin', 'trainer'), async (req, res) => {
   const trainerScope = req.query.scope === 'trainer';
   if (trainerScope && !canActAsTrainer(req.user)) throw forbidden();
+  if (trainerScope || req.user.role === 'trainer') {
+    await markPendingDeliveredForUser(req.user);
+  }
   if (!trainerScope && canSeeAllChats(req.user)) {
     const { rows } = await query('SELECT * FROM chats ORDER BY last_message_time DESC');
     res.json({ chats: rows.map(toChat) });
@@ -70,11 +78,15 @@ chatsRouter.get('/', requireRole('admin', 'trainer'), async (req, res) => {
 
 chatsRouter.get('/unread-count', async (req, res) => {
   if (req.user.role === 'client') {
+    await markPendingDeliveredForUser(req.user);
     const { rows } = await query('SELECT COALESCE(sum(unread_client_count), 0)::int AS n FROM chats WHERE client_id = $1', [req.user.id]);
     res.json({ unread: rows[0].n });
     return;
   }
   const trainerScope = req.query.scope === 'trainer';
+  if (trainerScope || req.user.role === 'trainer') {
+    await markPendingDeliveredForUser(req.user);
+  }
   if (!trainerScope && canSeeAllChats(req.user)) {
     const { rows } = await query('SELECT COALESCE(sum(unread_admin_count), 0)::int AS n FROM chats');
     res.json({ unread: rows[0].n });
@@ -123,6 +135,15 @@ chatRouter.get('/', async (req, res) => {
 chatRouter.get('/messages', async (req, res) => {
   const limit = req.query.limit === undefined
     ? 50 : v.number(Number(req.query.limit), 'limit', { min: 1, max: 200, integer: true });
+  const asStaff = req.user.role !== 'client';
+  const { rows: deliveredRows } = await query(
+    `UPDATE messages SET delivered_at = now()
+     WHERE client_id = $1 AND delivered_at IS NULL AND (sender_role = 'client') = $2
+     RETURNING id, client_id, delivered_at, $3::text AS trainer_id`,
+    [req.chatClient.id, asStaff, req.chatClient.trainer_id ?? null],
+  );
+  if (deliveredRows.length) emitDeliveryForRows(deliveredRows);
+
   const params = [req.chatClient.id, limit];
   let filters = '';
   if (req.query.before !== undefined) {
@@ -159,6 +180,11 @@ chatRouter.post('/messages', async (req, res) => {
   const clientId = req.chatClient.id;
   // Same as the app: show something meaningful in the chat list for image-only messages.
   const lastMessage = text || '📷 Image';
+  const deliveredNow = isChatRecipientOnline({
+    clientId,
+    senderRole,
+    trainerId: req.chatClient.trainer_id ?? null,
+  });
 
   const { chat, message } = await withTransaction(async (client) => {
     const c = await client.query(
@@ -174,10 +200,11 @@ chatRouter.post('/messages', async (req, res) => {
        RETURNING *`,
       [clientId, req.chatClient.display_name, lastMessage,
         fromStaff ? 0 : 1, fromStaff ? 1 : 0]);
+    const deliveredAt = deliveredNow ? c.rows[0].last_message_time : null;
     const m = await client.query(
-      `INSERT INTO messages (client_id, sender_id, sender_role, topic, text, image_url, sent_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
-      [clientId, req.user.id, senderRole, topic, text, imageUrl, c.rows[0].last_message_time]);
+      `INSERT INTO messages (client_id, sender_id, sender_role, topic, text, image_url, sent_at, delivered_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+      [clientId, req.user.id, senderRole, topic, text, imageUrl, c.rows[0].last_message_time, deliveredAt]);
     return {
       chat: toChat(c.rows[0]),
       message: toMessage({ ...m.rows[0], sender_name: req.user.display_name }),
@@ -192,17 +219,32 @@ chatRouter.post('/messages', async (req, res) => {
 chatRouter.post('/read', async (req, res) => {
   const asStaff = req.user.role !== 'client';
   const clientId = req.chatClient.id;
-  const { chat } = await withTransaction(async (client) => {
-    // Messages from the other side are now read.
-    await client.query(
-      `UPDATE messages SET is_read = true WHERE client_id = $1 AND NOT is_read
-         AND (sender_role = 'client') = $2`,
+  const { chat, readRows } = await withTransaction(async (client) => {
+    // Messages from the other side are now delivered and read.
+    const r = await client.query(
+      `UPDATE messages
+       SET is_read = true,
+           read_at = COALESCE(read_at, now()),
+           delivered_at = COALESCE(delivered_at, now())
+       WHERE client_id = $1 AND NOT is_read AND (sender_role = 'client') = $2
+       RETURNING id, read_at`,
       [clientId, asStaff]);
     const { rows } = await client.query(
       `UPDATE chats SET ${asStaff ? 'unread_admin_count' : 'unread_client_count'} = 0
        WHERE client_id = $1 RETURNING *`, [clientId]);
-    return { chat: rows[0] ? toChat(rows[0]) : emptyChat(req.chatClient) };
+    return {
+      chat: rows[0] ? toChat(rows[0]) : emptyChat(req.chatClient),
+      readRows: r.rows,
+    };
   });
+  if (readRows.length) {
+    emitToChat(clientId, 'messages:read', {
+      clientId,
+      readerRole: asStaff ? 'staff' : 'client',
+      messageIds: readRows.map((x) => x.id),
+      readAt: readRows[0].read_at,
+    }, req.chatClient.trainer_id);
+  }
   emitToChat(clientId, 'chat:updated', { chat }, req.chatClient.trainer_id);
   res.json({ chat });
 });

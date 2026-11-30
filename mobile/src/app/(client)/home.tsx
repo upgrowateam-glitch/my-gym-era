@@ -8,7 +8,7 @@ import { Avatar, Button, Card, Page, SectionTitle } from '@/components/ui/UI';
 import { useApi } from '@/lib/useApi';
 import { todayKey, workouts } from '@/lib/workouts';
 import { plansApi } from '@/lib/nutrition';
-import { chatApi } from '@/lib/chat';
+import { useUnreadChatCount } from '@/lib/chat';
 import { WorkoutRow } from '@/components/library/WorkoutList';
 import { USER as p } from '@/theme/palettes';
 
@@ -16,7 +16,7 @@ export default function UserHome() {
   const { user } = useAuth();
   const list = useApi(() => workouts.of('me'), 'workouts:me');
   const diet = useApi(() => plansApi.of('me'), 'nutrition-plans:me');
-  const unread = useApi(() => chatApi.unreadCount(), 'chat:unread:me');
+  const unread = useUnreadChatCount(undefined, !!user);
   if (!user) return null;
   const today = todayKey();
   const todays = (list.data ?? []).filter((w) => w.date === today);
@@ -96,7 +96,7 @@ export default function UserHome() {
         <Text style={{ color: p.text, fontSize: 15, flex: 1 }}>
           {user.trainerName ? `Your trainer is ${user.trainerName}.` : 'A trainer will be assigned to you soon.'}
         </Text>
-        <Button p={p} small kind="outline" label={unread.data ? `Chat (${unread.data})` : 'Chat'} icon="chatbubbles-outline"
+        <Button p={p} small kind="outline" label={unread ? `Chat (${unread})` : 'Chat'} icon="chatbubbles-outline"
           onPress={() => router.push('/chat/me')} />
       </Card>
 
@@ -122,7 +122,7 @@ export default function UserHome() {
           <View style={{ flex: 1 }}>
             <Text style={{ color: p.text, fontSize: 15, fontWeight: '700' }}>Ask doubts &amp; share feedback</Text>
             <Text style={{ color: p.textSecondary, fontSize: 13 }}>
-              {unread.data ? `${unread.data} unread message${unread.data === 1 ? '' : 's'} from your coach.` : 'Workout doubts, diet doubts & feedback history.'}
+              {unread ? `${unread} unread message${unread === 1 ? '' : 's'} from your coach.` : 'Workout doubts, diet doubts & feedback history.'}
             </Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={p.textSecondary} />

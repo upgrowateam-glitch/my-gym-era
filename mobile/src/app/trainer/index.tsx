@@ -2,7 +2,7 @@
 // A trainer only ever sees their own users — the server enforces this.
 // Real data only; plans, progress and messages arrive in later phases.
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { RefreshControl, ScrollView, View, type LayoutChangeEvent } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -10,6 +10,7 @@ import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
 import { progressApi, type StaffProgressSummary } from '@/lib/progress';
 import { coachFeedbackApi, type CoachFeedback } from '@/lib/chat';
+import { subscribeChatEvent } from '@/lib/socket';
 import { useApi } from '@/lib/useApi';
 import type { TrainerUser } from '@/lib/types';
 import { Button, Notice } from '@/components/ui/UI';
@@ -37,6 +38,15 @@ export default function TrainerDashboard() {
   const d = data.data;
   const prog: StaffProgressSummary | undefined = d?.progress;
   const recentFeedback: CoachFeedback[] = d?.feedback ?? [];
+
+  const reload = data.reload;
+  useEffect(() => {
+    const sync = () => { reload(); };
+    const u1 = subscribeChatEvent('message:new', sync);
+    const u2 = subscribeChatEvent('chat:updated', sync);
+    const u3 = subscribeChatEvent('connect', sync);
+    return () => { u1(); u2(); u3(); };
+  }, [reload]);
 
   const [width, setWidth] = useState(0);
   const twoCols = width >= TWO_COLUMNS_MIN;

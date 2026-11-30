@@ -1,8 +1,11 @@
 // Phase 9: Messaging (trainer ↔ assigned user, workout & diet doubts) and
 // bidirectional coaching feedback + history.
 
+import { useCallback, useEffect, useState } from 'react';
 import { Platform } from 'react-native';
-import { api } from './api';
+import { api, ApiError } from './api';
+import { subscribeChatEvent } from './socket';
+import { getItem, removeItem, setItem } from './storage';
 import { invalidateApiCache } from './useApi';
 import type { PickedFile } from './upload';
 
@@ -31,6 +34,8 @@ export interface ChatThread {
   unreadClientCount: number;
 }
 
+export type MessageStatus = 'pending' | 'sent' | 'delivered' | 'read';
+
 export interface ChatMessage {
   id: string;
   senderId: string;
@@ -40,7 +45,17 @@ export interface ChatMessage {
   text: string;
   imageUrl: string | null;
   timestamp: string;
+  deliveredAt?: string | null;
+  readAt?: string | null;
   isRead: boolean;
+  status?: MessageStatus;
+}
+
+export function messageStatus(m: ChatMessage): MessageStatus {
+  if (m.status === 'pending') return 'pending';
+  if (m.isRead || m.readAt) return 'read';
+  if (m.deliveredAt) return 'delivered';
+  return 'sent';
 }
 
 export interface CoachFeedback {
@@ -108,3 +123,115 @@ export const coachFeedbackApi = {
   trainerRecent: () =>
     api.get<{ feedback: CoachFeedback[] }>('/api/trainer/feedback').then((r) => r.feedback),
 };
+
+// ── Offline outbox queue ─────────────────────────────────────────────────────
+export interface QueuedChatMessage {
+  localId: string;
+  targetUserId: string;
+  topic: ChatTopic;
+  text: string;
+  imageUrl: string | null;
+  timestamp: string;
+  senderId: string;
+  senderRole: 'client' | 'trainer' | 'admin';
+}
+
+const outboxKey = (uid: string) => `mge_chat_outbox:${uid}`;
+
+export async function loadOutbox(uid: string): Promise<QueuedChatMessage[]> {
+  try {
+    const raw = await getItem(outboxKey(uid));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+async function saveOutbox(uid: string, items: QueuedChatMessage[]): Promise<void> {
+  try {
+    if (items.length === 0) await removeItem(outboxKey(uid));
+    else await setItem(outboxKey(uid), JSON.stringify(items.slice(-20)));
+  } catch {
+    // Ignore storage limits on constrained devices.
+  }
+}
+
+export async function enqueueOutbox(uid: string, item: QueuedChatMessage): Promise<void> {
+  const existing = await loadOutbox(uid);
+  await saveOutbox(uid, [...existing, item]);
+}
+
+export async function flushOutbox(uid: string, targetUserId?: string): Promise<ChatMessage[]> {
+  const items = await loadOutbox(uid);
+  if (items.length === 0) return [];
+  const remaining: QueuedChatMessage[] = [];
+  const sent: ChatMessage[] = [];
+  for (const item of items) {
+    if (targetUserId && item.targetUserId !== targetUserId) {
+      remaining.push(item);
+      continue;
+    }
+    try {
+      const r = await chatApi.send(item.targetUserId, {
+        text: item.text || undefined,
+        imageUrl: item.imageUrl || undefined,
+        topic: item.topic,
+      });
+      sent.push(r.message);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 0) {
+        remaining.push(item);
+      }
+      // Validation / auth errors are dropped from queue so they do not block future sends.
+    }
+  }
+  await saveOutbox(uid, remaining);
+  return sent;
+}
+
+export function queuedToChatMessage(q: QueuedChatMessage): ChatMessage {
+  return {
+    id: q.localId,
+    senderId: q.senderId,
+    senderName: 'You',
+    senderRole: q.senderRole,
+    topic: q.topic,
+    text: q.text,
+    imageUrl: q.imageUrl,
+    timestamp: q.timestamp,
+    deliveredAt: null,
+    readAt: null,
+    isRead: false,
+    status: 'pending',
+  };
+}
+
+/**
+ * Live unread message counter kept in sync via REST and Socket.IO events.
+ */
+export function useUnreadChatCount(scope?: 'trainer', enabled = true): number {
+  const [count, setCount] = useState(0);
+
+  const sync = useCallback(() => {
+    if (!enabled) return;
+    void chatApi.unreadCount(scope).then(setCount).catch(() => {});
+  }, [scope, enabled]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const t = setTimeout(sync, 0);
+    const unsubNew = subscribeChatEvent('message:new', sync);
+    const unsubUpd = subscribeChatEvent('chat:updated', sync);
+    const unsubConn = subscribeChatEvent('connect', sync);
+    return () => {
+      clearTimeout(t);
+      unsubNew();
+      unsubUpd();
+      unsubConn();
+    };
+  }, [enabled, sync]);
+
+  return enabled ? count : 0;
+}

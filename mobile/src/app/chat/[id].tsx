@@ -1,8 +1,9 @@
 // Phase 9: Trainer ↔ assigned User chat (general, workout doubts, diet doubts)
-// and bidirectional coaching Feedback & History.
+// and bidirectional coaching Feedback & History, with real-time Socket.IO
+// "Typing..." indicator, offline persistence/sync, and WhatsApp status ticks.
 // Route: /chat/me (User) or /chat/<clientId> (assigned Trainer / Admin / Super Admin).
 
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View,
 } from 'react-native';
@@ -14,8 +15,10 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ApiError } from '@/lib/api';
 import { homeRouteFor, useAuth } from '@/lib/auth';
 import {
-  CHAT_TOPICS, chatApi, uploadChatImage, type ChatMessage, type ChatTopic,
+  CHAT_TOPICS, chatApi, enqueueOutbox, flushOutbox, loadOutbox, messageStatus, queuedToChatMessage,
+  uploadChatImage, type ChatMessage, type ChatTopic, type MessageStatus,
 } from '@/lib/chat';
+import { emitTyping, subscribeChatEvent } from '@/lib/socket';
 import { FeedbackPanel } from '@/components/chat/FeedbackPanel';
 import { RequireRole } from '@/components/RequireRole';
 import { Chips, Notice } from '@/components/ui/UI';
@@ -28,11 +31,22 @@ const TOPIC_COLORS: Record<ChatTopic, string> = {
   diet: '#4ADE80',
 };
 
+const BLUE_TICK = '#34B7F1';
+const GREY_TICK = '#9CA3AF';
+const TYPING_GREEN = '#4ADE80';
+
 function calcAndroidKbPad(closedH: number, curH: number, kbH: number, bottomInset: number): number {
   const shrink = Math.max(0, closedH - curH);
   // On Android edge-to-edge, endCoordinates.height omits the bottom nav-bar inset (bottomInset);
   // on adjustResize devices (shrink > 40), subtract the OS resize to avoid double-padding.
   return shrink > 40 ? Math.max(0, kbH - shrink - bottomInset) : kbH + bottomInset + 4;
+}
+
+function MessageTicks({ status }: { status: MessageStatus }) {
+  if (status === 'pending') return <Ionicons name="time-outline" size={13} color={GREY_TICK} />;
+  if (status === 'sent') return <Ionicons name="checkmark" size={14} color={GREY_TICK} />;
+  if (status === 'delivered') return <Ionicons name="checkmark-done" size={14} color={GREY_TICK} />;
+  return <Ionicons name="checkmark-done" size={14} color={BLUE_TICK} />;
 }
 
 export default function ChatRoute() {
@@ -58,6 +72,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
   const { user, masqueradeRole } = useAuth();
   const isClient = user?.role === 'client';
   const targetUserId = isClient ? 'me' : id;
+  const resolvedClientId = isClient ? (user?.uid ?? '') : id;
 
   const [tab, setTab] = useState<'chat' | 'feedback'>(initialTab);
   const [filterTopic, setFilterTopic] = useState<'all' | ChatTopic>('all');
@@ -68,14 +83,52 @@ function ChatScreen({ id, initialTopic, initialTab }: {
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [otherTyping, setOtherTyping] = useState(false);
+
   const insets = useSafeAreaInsets();
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const closedHeightRef = useRef(0);
   const curHeightRef = useRef(0);
   const kbHeightRef = useRef(0);
   const kbOpenRef = useRef(false);
+  const flushingRef = useRef(false);
+  const lastTypingEmitRef = useRef(0);
+  const typingStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [kbOpen, setKbOpen] = useState(false);
   const [androidKbPad, setAndroidKbPad] = useState(0);
+
+  const stopTypingNow = useCallback(() => {
+    if (typingStopTimerRef.current) {
+      clearTimeout(typingStopTimerRef.current);
+      typingStopTimerRef.current = null;
+    }
+    if (lastTypingEmitRef.current > 0 && resolvedClientId) {
+      lastTypingEmitRef.current = 0;
+      emitTyping(resolvedClientId, false);
+    }
+  }, [resolvedClientId]);
+
+  useEffect(() => () => stopTypingNow(), [stopTypingNow]);
+
+  const handleTextChange = (next: string) => {
+    setText(next);
+    if (!resolvedClientId || tab !== 'chat') return;
+    if (!next.trim()) {
+      stopTypingNow();
+      return;
+    }
+    const now = Date.now();
+    if (now - lastTypingEmitRef.current > 1500) {
+      lastTypingEmitRef.current = now;
+      emitTyping(resolvedClientId, true);
+    }
+    if (typingStopTimerRef.current) clearTimeout(typingStopTimerRef.current);
+    typingStopTimerRef.current = setTimeout(() => {
+      lastTypingEmitRef.current = 0;
+      typingStopTimerRef.current = null;
+      emitTyping(resolvedClientId, false);
+    }, 2500);
+  };
 
   useEffect(() => {
     const syncAndroidPad = () => {
@@ -103,49 +156,154 @@ function ChatScreen({ id, initialTopic, initialTab }: {
     };
   }, [insets.bottom]);
 
+  // Real-time sync, catch-up on reconnect, typing indicator, delivery & read receipts.
   useEffect(() => {
     let cancelled = false;
-    const sync = () => {
-      Promise.all([
-        chatApi.get(targetUserId),
-        chatApi.messages(targetUserId, filterTopic === 'all' ? undefined : filterTopic),
-      ]).then(([thread, msgs]) => {
+    const uid = user?.uid ?? '';
+    const topicFilter = filterTopic === 'all' ? undefined : filterTopic;
+
+    const syncFromServer = async () => {
+      try {
+        if (uid && !flushingRef.current) {
+          flushingRef.current = true;
+          try { await flushOutbox(uid, targetUserId); } finally { flushingRef.current = false; }
+        }
+        const [thread, msgs, queued] = await Promise.all([
+          chatApi.get(targetUserId),
+          chatApi.messages(targetUserId, topicFilter),
+          uid ? loadOutbox(uid) : Promise.resolve([]),
+        ]);
         if (cancelled) return;
         setChatName(thread.clientName);
-        // Backend returns newest first; show oldest at top, newest at bottom.
-        setMessages([...msgs].reverse());
+        const pendingHere = queued
+          .filter((q) => q.targetUserId === targetUserId && (!topicFilter || q.topic === topicFilter))
+          .map(queuedToChatMessage);
+        // Backend returns newest first; show oldest at top, newest at bottom, plus any offline queued messages.
+        setMessages([...[...msgs].reverse(), ...pendingHere]);
         const hasUnread = isClient ? thread.unreadClientCount > 0 : thread.unreadAdminCount > 0;
-        if (hasUnread) void chatApi.markRead(targetUserId);
+        if (tab === 'chat' && hasUnread) void chatApi.markRead(targetUserId);
         setError(null);
-      }).catch((e) => {
-        if (!cancelled) setError(e instanceof ApiError ? e.message : 'Could not open this chat.');
-      });
+      } catch (e) {
+        if (cancelled) return;
+        if (e instanceof ApiError && e.status === 0 && uid) {
+          const queued = await loadOutbox(uid);
+          const pendingHere = queued
+            .filter((q) => q.targetUserId === targetUserId && (!topicFilter || q.topic === topicFilter))
+            .map(queuedToChatMessage);
+          setMessages((cur) => {
+            const existing = (cur ?? []).filter((m) => m.status !== 'pending');
+            return [...existing, ...pendingHere];
+          });
+        } else {
+          setError(e instanceof ApiError ? e.message : 'Could not open this chat.');
+        }
+      }
     };
-    sync();
-    if (tab !== 'chat') return () => { cancelled = true; };
-    const timer = setInterval(sync, 4000);
+
+    const t = setTimeout(() => { void syncFromServer(); }, 0);
+
+    const unsubConn = subscribeChatEvent('connect', () => {
+      void syncFromServer();
+    });
+
+    const unsubNew = subscribeChatEvent('message:new', ({ clientId, message }) => {
+      if (clientId !== resolvedClientId) return;
+      if (message.senderId !== uid) setOtherTyping(false);
+      if (topicFilter && message.topic !== topicFilter) return;
+      setMessages((cur) => {
+        const list = cur ?? [];
+        if (list.some((x) => x.id === message.id)) return list;
+        return [...list, message];
+      });
+      requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: true }));
+      const fromOther = isClient ? message.senderRole !== 'client' : message.senderRole === 'client';
+      if (tab === 'chat' && fromOther) {
+        void chatApi.markRead(targetUserId).catch(() => {});
+      }
+    });
+
+    const unsubDelivered = subscribeChatEvent('messages:delivered', ({ clientId, messageIds, deliveredAt }) => {
+      if (clientId !== resolvedClientId) return;
+      const ids = new Set(messageIds);
+      setMessages((cur) => cur?.map((m) => (
+        ids.has(m.id)
+          ? { ...m, deliveredAt, status: m.isRead ? 'read' : 'delivered' }
+          : m
+      )) ?? null);
+    });
+
+    const unsubRead = subscribeChatEvent('messages:read', ({ clientId, messageIds, readAt }) => {
+      if (clientId !== resolvedClientId) return;
+      const ids = new Set(messageIds);
+      setMessages((cur) => cur?.map((m) => (
+        ids.has(m.id)
+          ? { ...m, isRead: true, readAt, deliveredAt: m.deliveredAt ?? readAt, status: 'read' }
+          : m
+      )) ?? null);
+    });
+
+    const unsubTyping = subscribeChatEvent('typing:update', (ev) => {
+      if (ev.clientId !== resolvedClientId || ev.userId === uid) return;
+      setOtherTyping(ev.isTyping);
+      if (ev.isTyping) requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: true }));
+    });
+
+    // Fallback periodic sync in case a Socket.IO frame was missed on spotty mobile networks.
+    const poll = tab === 'chat' ? setInterval(() => { void syncFromServer(); }, 15000) : null;
+
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      clearTimeout(t);
+      if (poll) clearInterval(poll);
+      unsubConn();
+      unsubNew();
+      unsubDelivered();
+      unsubRead();
+      unsubTyping();
     };
-  }, [targetUserId, filterTopic, isClient, tab]);
+  }, [targetUserId, resolvedClientId, filterTopic, isClient, tab, user?.uid]);
 
   async function sendText() {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
+    stopTypingNow();
     setSending(true);
     setError(null);
     try {
       const r = await chatApi.send(targetUserId, { text: trimmed, topic: composeTopic });
       setText('');
       if (filterTopic === 'all' || filterTopic === composeTopic) {
-        setMessages((cur) => [...(cur ?? []), r.message]);
+        setMessages((cur) => {
+          const list = cur ?? [];
+          return list.some((m) => m.id === r.message.id) ? list : [...list, r.message];
+        });
         requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: true }));
       } else {
         setFilterTopic('all');
       }
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Could not send message.');
+      if (e instanceof ApiError && e.status === 0 && user) {
+        const queuedItem = {
+          localId: `pending-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          targetUserId,
+          topic: composeTopic,
+          text: trimmed,
+          imageUrl: null,
+          timestamp: new Date().toISOString(),
+          senderId: user.uid,
+          senderRole: (user.role === 'super_admin' ? 'admin' : user.role) as 'client' | 'trainer' | 'admin',
+        };
+        await enqueueOutbox(user.uid, queuedItem);
+        setText('');
+        if (filterTopic === 'all' || filterTopic === composeTopic) {
+          setMessages((cur) => [...(cur ?? []), queuedToChatMessage(queuedItem)]);
+          requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: true }));
+        } else {
+          setFilterTopic('all');
+        }
+      } else {
+        setError(e instanceof ApiError ? e.message : 'Could not send message.');
+      }
     } finally {
       setSending(false);
     }
@@ -155,6 +313,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
     if (uploading || sending) return;
     const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.75 });
     if (picked.canceled || !picked.assets[0]) return;
+    stopTypingNow();
     setUploading(true);
     setError(null);
     try {
@@ -166,7 +325,10 @@ function ChatScreen({ id, initialTopic, initialTab }: {
       });
       setText('');
       if (filterTopic === 'all' || filterTopic === composeTopic) {
-        setMessages((cur) => [...(cur ?? []), r.message]);
+        setMessages((cur) => {
+          const list = cur ?? [];
+          return list.some((m) => m.id === r.message.id) ? list : [...list, r.message];
+        });
         requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: true }));
       } else {
         setFilterTopic('all');
@@ -179,6 +341,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
   }
 
   const back = () => {
+    stopTypingNow();
     if (router.canGoBack()) router.back();
     else if (user) router.replace(homeRouteFor(user, masqueradeRole));
   };
@@ -213,12 +376,17 @@ function ChatScreen({ id, initialTopic, initialTab }: {
             </Pressable>
             <View style={{ flex: 1 }}>
               <Text style={{ color: p.text, fontSize: 17, fontWeight: '800' }} numberOfLines={1}>{title}</Text>
-              <Text style={{ color: p.textSecondary, fontSize: 12 }}>
-                {isClient ? 'Workout doubts, diet doubts & feedback' : 'Private coaching messages & feedback'}
+              <Text style={{ color: otherTyping ? TYPING_GREEN : p.textSecondary, fontSize: 12, fontWeight: otherTyping ? '700' : '400' }}>
+                {otherTyping
+                  ? 'Typing...'
+                  : (isClient ? 'Workout doubts, diet doubts & feedback' : 'Private coaching messages & feedback')}
               </Text>
             </View>
           </View>
-          <Chips p={p} value={tab} onChange={setTab} options={[
+          <Chips p={p} value={tab} onChange={(nextTab) => {
+            if (nextTab !== 'chat') stopTypingNow();
+            setTab(nextTab);
+          }} options={[
             { value: 'chat', label: '💬 Messages & Doubts' },
             { value: 'feedback', label: '⭐ Feedback & History' },
           ]} />
@@ -250,7 +418,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
               keyboardShouldPersistTaps="handled"
               onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: false })}>
               {!messages && !error && <Loading />}
-              {messages && messages.length === 0 && (
+              {messages && messages.length === 0 && !otherTyping && (
                 <View style={{ paddingVertical: 40, alignItems: 'center', gap: 8 }}>
                   <Ionicons name="chatbubbles-outline" size={34} color={p.textSecondary} />
                   <Text style={{ color: p.textSecondary, textAlign: 'center', maxWidth: 320 }}>
@@ -263,6 +431,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
               {messages?.map((m) => {
                 const mine = isClient ? m.senderRole === 'client' : m.senderRole !== 'client';
                 const topicColor = TOPIC_COLORS[m.topic] ?? p.textSecondary;
+                const status = messageStatus(m);
                 return (
                   <View key={m.id} style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '82%', gap: 4 }}>
                     <View style={{
@@ -288,13 +457,31 @@ function ChatScreen({ id, initialTopic, initialTab }: {
                       )}
                       {m.text ? <Text style={{ color: p.text, fontSize: 14.5, lineHeight: 20 }}>{m.text}</Text> : null}
                     </View>
-                    <Text style={{ color: p.textSecondary, fontSize: 10.5, alignSelf: mine ? 'flex-end' : 'flex-start', paddingHorizontal: 4 }}>
-                      {new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      {mine ? (m.isRead ? ' · Read' : ' · Sent') : ''}
-                    </Text>
+                    <View style={{
+                      flexDirection: 'row', alignItems: 'center', gap: 4,
+                      alignSelf: mine ? 'flex-end' : 'flex-start', paddingHorizontal: 4,
+                    }}>
+                      <Text style={{ color: p.textSecondary, fontSize: 10.5 }}>
+                        {new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </Text>
+                      {mine && <MessageTicks status={status} />}
+                    </View>
                   </View>
                 );
               })}
+
+              {otherTyping && (
+                <View style={{ alignSelf: 'flex-start', maxWidth: '72%' }}>
+                  <View style={{
+                    paddingHorizontal: 14, paddingVertical: 10, borderRadius: 16, borderWidth: 1,
+                    backgroundColor: p.card, borderColor: TYPING_GREEN + '66',
+                    flexDirection: 'row', alignItems: 'center', gap: 6,
+                  }}>
+                    <Ionicons name="ellipsis-horizontal" size={16} color={TYPING_GREEN} />
+                    <Text style={{ color: TYPING_GREEN, fontSize: 13, fontWeight: '700' }}>Typing...</Text>
+                  </View>
+                </View>
+              )}
             </ScrollView>
 
             {/* Composer */}
@@ -321,7 +508,8 @@ function ChatScreen({ id, initialTopic, initialTab }: {
                 </Pressable>
                 <TextInput
                   value={text}
-                  onChangeText={setText}
+                  onChangeText={handleTextChange}
+                  onBlur={stopTypingNow}
                   placeholder={composeTopic === 'workout'
                     ? 'Ask or reply about this workout...'
                     : composeTopic === 'diet'

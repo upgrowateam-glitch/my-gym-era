@@ -1,12 +1,14 @@
 // Trainer → Messages & Feedback: strictly lists ONLY the users assigned to
 // this trainer. No option to message another trainer's users.
 
+import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { chatApi, coachFeedbackApi } from '@/lib/chat';
+import { subscribeChatEvent } from '@/lib/socket';
 import type { TrainerUser } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
 import { FeedbackCard } from '@/components/chat/FeedbackPanel';
@@ -24,6 +26,23 @@ export default function TrainerMessages() {
     ]);
     return { users, chats, feedback };
   }, `chat:trainer-inbox:${user?.uid ?? ''}`);
+
+  const [typingIds, setTypingIds] = useState<Record<string, boolean>>({});
+  const reload = data.reload;
+
+  useEffect(() => {
+    const onSync = () => { reload(); };
+    const u1 = subscribeChatEvent('message:new', onSync);
+    const u2 = subscribeChatEvent('chat:updated', onSync);
+    const u3 = subscribeChatEvent('connect', onSync);
+    const u4 = subscribeChatEvent('typing:update', (ev) => {
+      if (ev.role !== 'client') return;
+      setTypingIds((cur) => ({ ...cur, [ev.clientId]: ev.isTyping }));
+    });
+    return () => {
+      u1(); u2(); u3(); u4();
+    };
+  }, [reload]);
 
   const d = data.data;
   const chatById = new Map((d?.chats ?? []).map((c) => [c.clientId, c]));
@@ -60,8 +79,8 @@ export default function TrainerMessages() {
                         <Text style={{ color: p.text, fontWeight: '800', fontSize: 15 }} numberOfLines={1}>
                           {u.displayName || u.email}
                         </Text>
-                        <Text style={{ color: p.textSecondary, fontSize: 13 }} numberOfLines={1}>
-                          {c?.lastMessage || 'Tap to message or leave feedback'}
+                        <Text style={{ color: typingIds[u.uid] ? '#4ADE80' : p.textSecondary, fontSize: 13, fontWeight: typingIds[u.uid] ? '700' : '400' }} numberOfLines={1}>
+                          {typingIds[u.uid] ? 'Typing...' : (c?.lastMessage || 'Tap to message or leave feedback')}
                         </Text>
                       </View>
                       {unread > 0 && (

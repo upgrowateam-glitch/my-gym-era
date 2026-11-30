@@ -53,7 +53,17 @@ export function Sidebar({ p, state, descriptors, navigateToTab, insets }: Bottom
                 !active && (pressed || hovered) && { backgroundColor: p.elevated },
               ]}>
               {options.tabBarIcon?.({ focused: active, color, size: 20 })}
-              <Text style={[styles.itemText, { color: active ? p.onAccent : p.text }]}>{label}</Text>
+              <Text style={[styles.itemText, { color: active ? p.onAccent : p.text, flex: 1 }]}>{label}</Text>
+              {options.tabBarBadge !== undefined && (
+                <View style={{
+                  minWidth: 22, height: 22, borderRadius: 11, paddingHorizontal: 6,
+                  backgroundColor: active ? p.onAccent : p.accent, alignItems: 'center', justifyContent: 'center',
+                }}>
+                  <Text style={{ color: active ? p.accent : p.onAccent, fontSize: 11.5, fontWeight: '800' }}>
+                    {options.tabBarBadge}
+                  </Text>
+                </View>
+              )}
             </Pressable>
           );
         })}

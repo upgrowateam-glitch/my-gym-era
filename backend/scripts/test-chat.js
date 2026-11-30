@@ -172,6 +172,92 @@ async function run() {
   check('missing file URL → 404', (await fetch(`${base}/uploads/chat_images/nope.png`)).status === 404);
   check('temp folder is never served', (await fetch(`${base}/uploads/.tmp/anything`)).status === 404);
 
+  // ── Real-time typing, offline persistence, delivery & read ticks ─────────
+  console.log('Real-time typing & WhatsApp delivery/read status');
+  const t1Row = await createTestUser(TAG, 'trainer', { managedBy: admin.id, name: 'Coach Live' });
+  const t2Row = await createTestUser(TAG, 'trainer', { managedBy: admin.id, name: 'Other Coach' });
+  const t1 = (await api('POST', '/api/auth/login', { body: { email: t1Row.email, password: TEST_PASSWORD } })).data;
+  const t2 = (await api('POST', '/api/auth/login', { body: { email: t2Row.email, password: TEST_PASSWORD } })).data;
+  const uOffline = await register('offlineUser');
+  const uOnline = await register('onlineUser');
+  await query('UPDATE users SET trainer_id = $1 WHERE id IN ($2, $3)', [t1.user.uid, uOffline.id, uOnline.id]);
+
+  // 1) Trainer sends while User is offline/logged out → persisted as 'sent' (single grey tick)
+  const sockT1 = await openSocket(t1.token);
+  const offSend = await api('POST', `/api/chats/${uOffline.id}/messages`, {
+    token: t1.token, body: { text: 'Missed message while offline' },
+  });
+  check('message to offline user starts as single-tick sent (deliveredAt null)',
+    offSend.status === 201 && offSend.data.message.status === 'sent'
+      && offSend.data.message.deliveredAt === null && !offSend.data.message.isRead, offSend.data?.message);
+
+  // 2) User logs back in & connects → message marked delivered, sender gets messages:delivered, user catches up
+  const sockUOff = await openSocket(uOffline.token);
+  await wait(150);
+  check('sender receives messages:delivered when offline user reconnects',
+    sockT1.events.some((e) => e.event === 'messages:delivered'
+      && e.payload.clientId === uOffline.id
+      && e.payload.messageIds.includes(offSend.data.message.id)), sockT1.events);
+  const synced = await api('GET', '/api/chats/me/messages', { token: uOffline.token });
+  check('reconnected user sees missed offline message with delivered status',
+    synced.data?.messages?.some((m) => m.id === offSend.data.message.id && m.status === 'delivered'), synced.data);
+
+  // 3) User sends while Trainer is logged out/offline → single grey tick until trainer connects
+  sockT1.close();
+  await wait(80);
+  const sockUOn = await openSocket(uOnline.token);
+  const uOffSend = await api('POST', '/api/chats/me/messages', {
+    token: uOnline.token, body: { text: 'Coach, missed while you logged out!' },
+  });
+  check('message to logged-out trainer starts as sent (deliveredAt null)',
+    uOffSend.status === 201 && uOffSend.data.message.status === 'sent' && uOffSend.data.message.deliveredAt === null,
+    uOffSend.data?.message);
+
+  const sockT1Back = await openSocket(t1.token);
+  await wait(150);
+  check('user receives messages:delivered when trainer logs back in',
+    sockUOn.events.some((e) => e.event === 'messages:delivered'
+      && e.payload.messageIds.includes(uOffSend.data.message.id)), sockUOn.events);
+
+  // 4) Live instant delivery (double grey ticks) + blue read ticks
+  const instantMsg = await api('POST', '/api/chats/me/messages', {
+    token: uOnline.token, body: { text: 'Live while both online' },
+  });
+  check('message sent while receiver is online is delivered immediately (double grey ticks)',
+    instantMsg.status === 201 && instantMsg.data.message.status === 'delivered'
+      && !!instantMsg.data.message.deliveredAt && !instantMsg.data.message.isRead, instantMsg.data?.message);
+
+  await api('POST', `/api/chats/${uOnline.id}/read`, { token: t1.token });
+  await wait(150);
+  check('sender receives messages:read (double blue ticks) when receiver reads',
+    sockUOn.events.some((e) => e.event === 'messages:read'
+      && e.payload.clientId === uOnline.id
+      && e.payload.messageIds.includes(instantMsg.data.message.id)), sockUOn.events);
+  const afterReadMsgs = await api('GET', '/api/chats/me/messages', { token: uOnline.token });
+  check('messages now show status === read',
+    afterReadMsgs.data?.messages?.every((m) => m.status === 'read' && m.isRead && !!m.readAt), afterReadMsgs.data);
+
+  // 5) Real-time Typing... indicator & strict trainer isolation
+  const sockT2 = await openSocket(t2.token);
+  sockUOn.emit('typing:start', { clientId: 'me' });
+  await wait(120);
+  check('assigned trainer receives live typing:start update',
+    sockT1Back.events.some((e) => e.event === 'typing:update' && e.payload.clientId === uOnline.id && e.payload.isTyping === true),
+    sockT1Back.events);
+  check('other trainer never receives typing events for unassigned user',
+    !sockT2.events.some((e) => e.event === 'typing:update' && e.payload.clientId === uOnline.id), sockT2.events);
+
+  sockUOn.emit('typing:stop', { clientId: 'me' });
+  await wait(120);
+  check('assigned trainer receives typing:stop update',
+    sockT1Back.events.some((e) => e.event === 'typing:update' && e.payload.clientId === uOnline.id && e.payload.isTyping === false),
+    sockT1Back.events);
+
+  sockT2.emit('typing:start', { clientId: uOnline.id });
+  await wait(100);
+  check('unassigned trainer cannot send typing events into another trainer chat',
+    !sockUOn.events.some((e) => e.event === 'typing:update' && e.payload.userId === t2.user.uid), sockUOn.events);
+
   // ── Deactivation ends live sessions ───────────────────────────────────────
   console.log('Account deactivation');
   const trainerUser = await createTestUser(TAG, 'trainer', { managedBy: admin.id });
