@@ -82,6 +82,13 @@ async function run() {
   const food = await api('POST', '/api/nutrition/foods', { token: admin.token, body: { food: good } });
   check('Admin adds a food', food.status === 201 && food.data.food.calories === 250 && food.data.food.carbs === 38.2, food);
   const foodId = food.data?.food?.id;
+  const dupFood = await api('POST', '/api/nutrition/foods', { token: admin.token, body: { food: { ...good, name: ` ${TAG} UPMA ` } } });
+  check('duplicate food refused → 409 with existingId',
+    dupFood.status === 409 && dupFood.data?.code === 'food_exists' && dupFood.data?.details?.existingId === foodId, dupFood);
+  const food2 = await api('POST', '/api/nutrition/foods', { token: admin.token, body: { food: { ...good, name: `${TAG} Poha` } } });
+  check('renaming food to an existing name refused → 409', (await api('PUT', `/api/nutrition/foods/${food2.data?.food?.id}`, {
+    token: admin.token, body: { food: good } })).data?.code === 'food_exists');
+  await api('DELETE', `/api/nutrition/foods/${food2.data?.food?.id}`, { token: admin.token });
   check('negative calories refused → 400', (await api('POST', '/api/nutrition/foods', {
     token: admin.token, body: { food: { ...good, calories: -5 } } })).status === 400);
   check('missing serving size refused → 400', (await api('POST', '/api/nutrition/foods', {

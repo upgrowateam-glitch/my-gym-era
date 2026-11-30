@@ -53,10 +53,10 @@ async function run() {
 
   const cat = await api('POST', '/api/library/categories', { token: admin.token, body: { name: `${TAG} Strength` } });
   const vid = await api('POST', '/api/library/videos', { token: admin.token, body: { video: {
-    title: 'Push-ups', categoryId: cat.data.category.id, source: 'youtube', videoUrl: 'https://youtu.be/IODxDxX7oi4',
+    title: `${TAG} Push-ups`, categoryId: cat.data.category.id, source: 'youtube', videoUrl: 'https://youtu.be/IODxDxX7oi4',
     difficulty: 'beginner', durationMinutes: 5, bodyParts: ['chest'] } } });
   const plank = await api('POST', '/api/library/videos', { token: admin.token, body: { video: {
-    title: 'Plank', categoryId: cat.data.category.id, source: 'youtube', videoUrl: 'https://youtu.be/pSHjTRCQxIw',
+    title: `${TAG} Plank`, categoryId: cat.data.category.id, source: 'youtube', videoUrl: 'https://youtu.be/pSHjTRCQxIw',
     difficulty: 'beginner', durationMinutes: 2, bodyParts: ['core'] } } });
   const videoId = vid.data.video.id;
   const today = new Date().toISOString().slice(0, 10);

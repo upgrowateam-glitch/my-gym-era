@@ -69,19 +69,24 @@ async function run() {
   // ── Videos ────────────────────────────────────────────────────────────────
   console.log('Videos');
   const good = {
-    title: 'Push-ups', categoryId: cat.data.category.id, description: 'Keep your back straight.', source: 'youtube',
+    title: `${TAG} Push-ups`, categoryId: cat.data.category.id, description: 'Keep your back straight.', source: 'youtube',
     videoUrl: 'https://youtu.be/IODxDxX7oi4', difficulty: 'beginner', durationMinutes: 5, bodyParts: ['chest', 'arms'], equipment: 'None',
   };
   const vid = await api('POST', '/api/library/videos', { token: admin.token, body: { video: good } });
   check('Admin adds a YouTube video', vid.status === 201 && vid.data.video.videoUrl === 'https://www.youtube.com/watch?v=IODxDxX7oi4'
     && vid.data.video.thumbnailUrl.includes('IODxDxX7oi4') && vid.data.video.categoryName === `${TAG} Strength 2`, vid);
   const videoId = vid.data?.video?.id;
+  const dupVid = await api('POST', '/api/library/videos', {
+    token: admin.token, body: { video: { ...good, title: ` ${TAG} push-ups ` } },
+  });
+  check('duplicate workout refused → 409 with existingId',
+    dupVid.status === 409 && dupVid.data?.code === 'workout_exists' && dupVid.data?.details?.existingId === videoId, dupVid);
   check('not a YouTube link refused → 400', (await api('POST', '/api/library/videos', {
     token: admin.token, body: { video: { ...good, videoUrl: 'https://example.com/x' } } })).data?.code === 'invalid_youtube');
   check('upload source must be an uploaded file → 400', (await api('POST', '/api/library/videos', {
     token: admin.token, body: { video: { ...good, source: 'upload', videoUrl: 'https://example.com/x.mp4' } } })).data?.code === 'invalid_upload');
   check('uploaded file link accepted', (await api('POST', '/api/library/videos', {
-    token: admin.token, body: { video: { ...good, title: 'Squats', source: 'upload', videoUrl: 'https://fitzone.example/uploads/workout_videos/2026-11/a.mp4', bodyParts: ['legs'] } } })).status === 201);
+    token: admin.token, body: { video: { ...good, title: `${TAG} Squats`, source: 'upload', videoUrl: 'https://fitzone.example/uploads/workout_videos/2026-11/a.mp4', bodyParts: ['legs'] } } })).status === 201);
   check('bad difficulty refused → 400', (await api('POST', '/api/library/videos', {
     token: admin.token, body: { video: { ...good, difficulty: 'expert' } } })).status === 400);
   check('duration 0 refused → 400', (await api('POST', '/api/library/videos', {
@@ -91,15 +96,17 @@ async function run() {
   check('Trainer cannot add a video → 403', (await api('POST', '/api/library/videos', {
     token: trainer.token, body: { video: good } })).status === 403);
   const noVid = await api('POST', '/api/library/videos', {
-    token: admin.token, body: { video: { ...good, title: 'Walking', source: null, videoUrl: null, thumbnailUrl: null } } });
+    token: admin.token, body: { video: { ...good, title: `${TAG} Walking`, source: null, videoUrl: null, thumbnailUrl: null } } });
   check('Admin adds a workout without a video yet', noVid.status === 201 && noVid.data.video.source === null && noVid.data.video.videoUrl === null, noVid);
   const attached = await api('PUT', `/api/library/videos/${noVid.data?.video?.id}`, {
-    token: admin.token, body: { video: { ...good, title: 'Walking' } } });
+    token: admin.token, body: { video: { ...good, title: `${TAG} Walking` } } });
   check('Admin can later attach a YouTube link to it', attached.status === 200 && attached.data.video.source === 'youtube', attached);
+  check('renaming workout to an existing title refused → 409', (await api('PUT', `/api/library/videos/${noVid.data?.video?.id}`, {
+    token: admin.token, body: { video: good } })).data?.code === 'workout_exists');
   const list = await api('GET', '/api/library/videos', { token: trainer.token });
   check('Trainer sees the videos', list.status === 200 && list.data.videos.some((x) => x.id === videoId));
-  const upd = await api('PUT', `/api/library/videos/${videoId}`, { token: admin.token, body: { video: { ...good, title: 'Push-ups (knees)', difficulty: 'intermediate' } } });
-  check('Admin updates a video', upd.data?.video?.title === 'Push-ups (knees)' && upd.data.video.difficulty === 'intermediate', upd);
+  const upd = await api('PUT', `/api/library/videos/${videoId}`, { token: admin.token, body: { video: { ...good, title: `${TAG} Push-ups (knees)`, difficulty: 'intermediate' } } });
+  check('Admin updates a video', upd.data?.video?.title === `${TAG} Push-ups (knees)` && upd.data.video.difficulty === 'intermediate', upd);
   check('category with videos cannot be deleted → 409', (await api('DELETE', `/api/library/categories/${cat.data.category.id}`, {
     token: admin.token })).data?.code === 'category_not_empty');
 
@@ -183,10 +190,10 @@ async function run() {
     return (await api('POST', `/api/uploads/chunked/${s.data.uploadId}/finish`, { token: admin.token })).data.url;
   };
   const upVideo = await api('POST', '/api/library/videos', { token: admin.token, body: { video: {
-    ...good, title: 'Uploaded clip', source: 'upload', videoUrl: finished.data.url } } });
+    ...good, title: `${TAG} Uploaded clip`, source: 'upload', videoUrl: finished.data.url } } });
   const replacement = await smallUpload();
   await api('PUT', `/api/library/videos/${upVideo.data.video.id}`, { token: admin.token, body: { video: {
-    ...good, title: 'Uploaded clip', source: 'upload', videoUrl: replacement } } });
+    ...good, title: `${TAG} Uploaded clip`, source: 'upload', videoUrl: replacement } } });
   check('replacing the video file deletes the old file', (await fetch(local(finished.data.url))).status === 404);
   check('…and keeps the new one', (await fetch(local(replacement))).status === 200);
   await api('DELETE', `/api/library/videos/${upVideo.data.video.id}`, { token: admin.token });
@@ -202,7 +209,7 @@ async function run() {
   check('Trainer cannot delete a library video → 403', (await api('DELETE', `/api/library/videos/${videoId}`, { token: trainer.token })).status === 403);
   check('Admin deletes the video', (await api('DELETE', `/api/library/videos/${videoId}`, { token: admin.token })).status === 200);
   const kept = await api('GET', `/api/workouts/${workoutId}`, { token: user.token });
-  check('sent workout keeps the video title after deletion', kept.data?.workout?.items[0]?.title === 'Push-ups (knees)'
+  check('sent workout keeps the video title after deletion', kept.data?.workout?.items[0]?.title === `${TAG} Push-ups (knees)`
     && kept.data.workout.items[0].video === null, kept.data);
   check('User cannot delete their workout → 403', (await api('DELETE', `/api/workouts/${workoutId}`, { token: user.token })).status === 403);
   check('Trainer cancels the workout', (await api('DELETE', `/api/workouts/${workoutId}`, { token: trainer.token })).status === 200);

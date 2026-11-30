@@ -137,6 +137,23 @@ async function loadVideo(id) {
   return toVideo(rows[0]);
 }
 
+async function ensureUniqueWorkoutTitle(title, excludeId = null) {
+  const { rows } = await query(
+    `SELECT id, title FROM workout_videos
+     WHERE lower(btrim(title)) = lower(btrim($1))
+       AND ($2::text IS NULL OR id <> $2)
+     LIMIT 1`,
+    [title, excludeId],
+  );
+  if (rows[0]) {
+    throw conflict(
+      `Workout "${rows[0].title}" already exists.`,
+      'workout_exists',
+      { existingId: rows[0].id, existingTitle: rows[0].title },
+    );
+  }
+}
+
 // ── Library ─────────────────────────────────────────────────────────────────
 
 export const libraryRouter = Router();
@@ -198,24 +215,44 @@ libraryRouter.get('/videos/:id', async (req, res) => {
 
 libraryRouter.post('/videos', requireRole('admin'), async (req, res) => {
   const x = await readVideo(req.body?.video);
-  const { rows } = await query(
-    `INSERT INTO workout_videos (category_id, title, description, source, video_url, thumbnail_url, difficulty,
-       duration_minutes, body_parts, equipment, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
-    [x.categoryId, x.title, x.description, x.source, x.videoUrl, x.thumbnailUrl, x.difficulty, x.durationMinutes,
-      x.bodyParts, x.equipment, req.user.id]);
+  await ensureUniqueWorkoutTitle(x.title);
+  let rows;
+  try {
+    ({ rows } = await query(
+      `INSERT INTO workout_videos (category_id, title, description, source, video_url, thumbnail_url, difficulty,
+         duration_minutes, body_parts, equipment, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+      [x.categoryId, x.title, x.description, x.source, x.videoUrl, x.thumbnailUrl, x.difficulty, x.durationMinutes,
+        x.bodyParts, x.equipment, req.user.id]));
+  } catch (e) {
+    if (e.code === '23505') {
+      await ensureUniqueWorkoutTitle(x.title);
+      throw conflict('A workout with this title already exists.', 'workout_exists');
+    }
+    throw e;
+  }
   res.status(201).json({ video: await loadVideo(rows[0].id) });
 });
 
 libraryRouter.put('/videos/:id', requireRole('admin'), async (req, res) => {
   const x = await readVideo(req.body?.video);
+  await ensureUniqueWorkoutTitle(x.title, req.params.id);
   const { rows: before } = await query('SELECT video_url, thumbnail_url FROM workout_videos WHERE id = $1', [req.params.id]);
-  const { rowCount } = await query(
-    `UPDATE workout_videos SET category_id = $2, title = $3, description = $4, source = $5, video_url = $6,
-       thumbnail_url = $7, difficulty = $8, duration_minutes = $9, body_parts = $10, equipment = $11
-     WHERE id = $1`,
-    [req.params.id, x.categoryId, x.title, x.description, x.source, x.videoUrl, x.thumbnailUrl, x.difficulty,
-      x.durationMinutes, x.bodyParts, x.equipment]);
+  let rowCount;
+  try {
+    ({ rowCount } = await query(
+      `UPDATE workout_videos SET category_id = $2, title = $3, description = $4, source = $5, video_url = $6,
+         thumbnail_url = $7, difficulty = $8, duration_minutes = $9, body_parts = $10, equipment = $11
+       WHERE id = $1`,
+      [req.params.id, x.categoryId, x.title, x.description, x.source, x.videoUrl, x.thumbnailUrl, x.difficulty,
+        x.durationMinutes, x.bodyParts, x.equipment]));
+  } catch (e) {
+    if (e.code === '23505') {
+      await ensureUniqueWorkoutTitle(x.title, req.params.id);
+      throw conflict('A workout with this title already exists.', 'workout_exists');
+    }
+    throw e;
+  }
   if (!rowCount) throw notFound('Video not found.', 'video_not_found');
   // A replaced video file or cover picture: free its disk space.
   for (const old of [before[0]?.video_url, before[0]?.thumbnail_url]) await removeIfUnused(old);

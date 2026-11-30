@@ -9,6 +9,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ApiError } from '@/lib/api';
+import { confirm } from '@/lib/confirm';
 import { useApi } from '@/lib/useApi';
 import {
   BODY_PARTS, DIFFICULTIES, library, uploadFile, youtubeId, type BodyPart, type Category, type Difficulty, type VideoSource, type WorkoutVideo,
@@ -29,6 +30,10 @@ export default function VideoFormRoute() {
 
 function VideoFormPage() {
   const { id, source } = useLocalSearchParams<{ id?: string; source?: string }>();
+  return <VideoFormScreen key={id ?? 'new'} id={id} source={source} />;
+}
+
+function VideoFormScreen({ id, source }: { id?: string; source?: string }) {
   const initialSource = source === 'upload' || source === 'youtube' ? source : undefined;
   const data = useApi(async () => ({
     categories: await library.categories(),
@@ -38,7 +43,7 @@ function VideoFormPage() {
     <BackPage p={p} kicker="WORKOUT LIBRARY" title={id ? 'Edit workout' : 'Add workout'} maxWidth={760}>
       {data.error && <Notice text={data.error} />}
       {!data.data && !data.error && <Loading />}
-      {data.data && <VideoForm categories={data.data.categories} video={data.data.video} initialSource={initialSource} />}
+      {data.data && <VideoForm key={data.data.video?.id ?? 'new'} categories={data.data.categories} video={data.data.video} initialSource={initialSource} />}
     </BackPage>
   );
 }
@@ -116,6 +121,22 @@ function VideoForm({ categories, video, initialSource }: {
       });
       router.replace(`/video/${saved.id}`);
     } catch (e) {
+      setSaving(false);
+      if (e instanceof ApiError && e.code === 'workout_exists') {
+        const existingId = typeof e.details?.existingId === 'string' ? e.details.existingId : null;
+        const existingTitle = typeof e.details?.existingTitle === 'string' ? e.details.existingTitle : title.trim();
+        if (existingId && existingId !== video?.id) {
+          const editExisting = await confirm(
+            'Workout already exists',
+            `"${existingTitle}" is already in the workout library. Do you want to edit this workout?`,
+            'Edit workout',
+          );
+          if (editExisting) {
+            router.replace(`/video-form?id=${existingId}`);
+            return;
+          }
+        }
+      }
       setError(e instanceof ApiError ? e.message : 'Could not save. Please try again.');
     } finally {
       setSaving(false);

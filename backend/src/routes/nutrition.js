@@ -128,6 +128,23 @@ async function loadFood(id, base) {
   return toFood(rows[0], base);
 }
 
+async function ensureUniqueFoodName(name, excludeId = null) {
+  const { rows } = await query(
+    `SELECT id, name FROM foods
+     WHERE lower(btrim(name)) = lower(btrim($1))
+       AND ($2::text IS NULL OR id <> $2)
+     LIMIT 1`,
+    [name, excludeId],
+  );
+  if (rows[0]) {
+    throw conflict(
+      `Food "${rows[0].name}" already exists.`,
+      'food_exists',
+      { existingId: rows[0].id, existingName: rows[0].name },
+    );
+  }
+}
+
 async function readFood(body) {
   const b = v.jsonObject(body, 'food');
   const name = v.string(b.name, 'Name', { max: 100, allowEmpty: false }).trim();
@@ -170,20 +187,40 @@ nutritionRouter.get('/foods/:id', staffOnly, async (req, res) => {
 
 nutritionRouter.post('/foods', requireRole('admin'), async (req, res) => {
   const x = await readFood(req.body?.food);
-  const { rows } = await query(
-    `INSERT INTO foods (category_id, name, serving_size, calories, protein_g, carbs_g, fat_g, diet_type, image_url, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-    [x.categoryId, x.name, x.servingSize, x.calories, x.protein, x.carbs, x.fat, x.dietType, x.imageUrl, req.user.id]);
+  await ensureUniqueFoodName(x.name);
+  let rows;
+  try {
+    ({ rows } = await query(
+      `INSERT INTO foods (category_id, name, serving_size, calories, protein_g, carbs_g, fat_g, diet_type, image_url, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      [x.categoryId, x.name, x.servingSize, x.calories, x.protein, x.carbs, x.fat, x.dietType, x.imageUrl, req.user.id]));
+  } catch (e) {
+    if (e.code === '23505') {
+      await ensureUniqueFoodName(x.name);
+      throw conflict('A food with this name already exists.', 'food_exists');
+    }
+    throw e;
+  }
   res.status(201).json({ food: await loadFood(rows[0].id, baseOf(req)) });
 });
 
 nutritionRouter.put('/foods/:id', requireRole('admin'), async (req, res) => {
   const x = await readFood(req.body?.food);
+  await ensureUniqueFoodName(x.name, req.params.id);
   const { rows: before } = await query('SELECT image_url FROM foods WHERE id = $1', [req.params.id]);
-  const { rowCount } = await query(
-    `UPDATE foods SET category_id = $2, name = $3, serving_size = $4, calories = $5, protein_g = $6, carbs_g = $7,
-       fat_g = $8, diet_type = $9, image_url = $10 WHERE id = $1`,
-    [req.params.id, x.categoryId, x.name, x.servingSize, x.calories, x.protein, x.carbs, x.fat, x.dietType, x.imageUrl]);
+  let rowCount;
+  try {
+    ({ rowCount } = await query(
+      `UPDATE foods SET category_id = $2, name = $3, serving_size = $4, calories = $5, protein_g = $6, carbs_g = $7,
+         fat_g = $8, diet_type = $9, image_url = $10 WHERE id = $1`,
+      [req.params.id, x.categoryId, x.name, x.servingSize, x.calories, x.protein, x.carbs, x.fat, x.dietType, x.imageUrl]));
+  } catch (e) {
+    if (e.code === '23505') {
+      await ensureUniqueFoodName(x.name, req.params.id);
+      throw conflict('A food with this name already exists.', 'food_exists');
+    }
+    throw e;
+  }
   if (!rowCount) throw notFound('Food not found.', 'food_not_found');
   await removeIfUnused(before[0]?.image_url); // a replaced photo: free its disk space
   res.json({ food: await loadFood(req.params.id, baseOf(req)) });

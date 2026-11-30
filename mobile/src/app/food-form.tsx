@@ -29,12 +29,16 @@ export default function FoodFormRoute() {
 
 function FoodFormPage() {
   const { id } = useLocalSearchParams<{ id?: string }>();
+  return <FoodFormScreen key={id ?? 'new'} id={id} />;
+}
+
+function FoodFormScreen({ id }: { id?: string }) {
   // Opened from the food list: everything is already loaded, so show it at once.
   const cachedFood = id ? foodCache.foods?.find((f) => f.id === id) ?? null : null;
   const instant = foodCache.categories && (!id || cachedFood);
   return (
     <BackPage p={p} kicker="FOODS & NUTRITION" title={id ? 'Edit food' : 'Add food'} maxWidth={720}>
-      {instant ? <FoodForm categories={foodCache.categories!} food={cachedFood} /> : <LoadThenForm id={id} />}
+      {instant ? <FoodForm key={cachedFood?.id ?? 'new'} categories={foodCache.categories!} food={cachedFood} /> : <LoadThenForm id={id} />}
     </BackPage>
   );
 }
@@ -107,6 +111,22 @@ function FoodForm({ categories, food }: { categories: FoodCategory[]; food: Food
       });
       router.back();
     } catch (e) {
+      setSaving(false);
+      if (e instanceof ApiError && e.code === 'food_exists') {
+        const existingId = typeof e.details?.existingId === 'string' ? e.details.existingId : null;
+        const existingName = typeof e.details?.existingName === 'string' ? e.details.existingName : name.trim();
+        if (existingId && existingId !== food?.id) {
+          const editExisting = await confirm(
+            'Food already exists',
+            `"${existingName}" is already in the food list. Do you want to edit this food?`,
+            'Edit food',
+          );
+          if (editExisting) {
+            router.replace(`/food-form?id=${existingId}`);
+            return;
+          }
+        }
+      }
       setError(e instanceof ApiError ? e.message : 'Could not save. Please try again.');
     } finally {
       setSaving(false);
