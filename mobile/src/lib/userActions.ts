@@ -34,7 +34,7 @@ export async function setAccountActive(u: User, active: boolean): Promise<{ user
   }
   if (await confirm(`${nameOf(u)} is active again`, `Tell ${first} on WhatsApp that they can sign in now?`, 'Open WhatsApp',
     { tone: 'whatsapp' })) {
-    const message = `Hi ${first}, good news! Your FitZone account is active again. You can sign in now: ${appBaseUrl()}/login`;
+    const message = `Hi ${first}, good news! Your ShamFit account is active again. You can sign in now: ${appBaseUrl()}/login`;
     try {
       await Linking.openURL(whatsappUrl(u.whatsapp, message));
     } catch {

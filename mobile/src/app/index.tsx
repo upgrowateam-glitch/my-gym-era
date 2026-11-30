@@ -65,7 +65,7 @@ function Splash() {
           {/* The logo shows straight away, so it follows on from the phone's own start screen. */}
           <View style={[styles.logoBox, { width: logo, height: logo }]}>
             <Image source={LOGO} contentFit="contain" style={{ width: logo, height: logo }}
-              accessibilityLabel="FitZone" />
+              accessibilityLabel="ShamFit" />
           </View>
 
           <Animated.View style={[styles.bottom, { opacity: fade, flex: 1 }]}>

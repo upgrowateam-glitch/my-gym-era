@@ -99,7 +99,7 @@ export default function AcceptInvitation() {
                   <AuthTitle
                     first="You're"
                     highlight="invited"
-                    subtitle={(invite.invitedByName ? `${invite.invitedByName} invited you` : 'You have been invited') + ' to join FitZone.'}
+                    subtitle={(invite.invitedByName ? `${invite.invitedByName} invited you` : 'You have been invited') + ' to join ShamFit.'}
                   />
 
                   <View style={styles.roleBox}>

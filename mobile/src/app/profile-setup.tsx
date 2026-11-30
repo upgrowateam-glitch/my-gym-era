@@ -471,7 +471,7 @@ function WelcomeStep() {
           </View>
         ))}
       </View>
-      <Text style={st.note}>Please answer every step to start using FitZone. Your answers are saved after each step, so you can carry on later.</Text>
+      <Text style={st.note}>Please answer every step to start using ShamFit. Your answers are saved after each step, so you can carry on later.</Text>
     </View>
   );
 }

@@ -55,7 +55,7 @@ export function SupportContact({ details }: { details: SupportDetails }) {
     setError(null);
     const lines = [
       `Hi, I am ${who}${details.name ? ` (${details.email})` : ''}.`,
-      'My FitZone account has been deactivated.',
+      'My ShamFit account has been deactivated.',
       '',
       `Request: ${reason}`,
     ];

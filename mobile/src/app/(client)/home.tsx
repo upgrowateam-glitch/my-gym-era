@@ -22,7 +22,7 @@ export default function UserHome() {
   const first = user.displayName?.split(' ')[0] || 'there';
 
   return (
-    <Page p={p} kicker="FITZONE" title={`Hi, ${first} 👋`}>
+    <Page p={p} kicker="SHAMFIT" title={`Hi, ${first} 👋`}>
       <Card p={p} style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
         <Avatar p={p} name={user.displayName || user.email} size={52} />
         <View style={{ flex: 1, gap: 3 }}>

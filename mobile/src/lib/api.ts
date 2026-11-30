@@ -103,7 +103,7 @@ async function request<T>(method: string, path: string, body?: unknown, query?: 
   } catch {
     throw new ApiError(0, __DEV__
       ? `Cannot reach the server at ${API_URL}. Check that the backend is running and that this device is on the same Wi-Fi as the computer.`
-      : 'Cannot reach FitZone right now. Check your internet connection and try again.', 'network');
+      : 'Cannot reach ShamFit right now. Check your internet connection and try again.', 'network');
   }
 
   let data: any = null;

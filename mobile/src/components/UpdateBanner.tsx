@@ -43,7 +43,7 @@ function Banner() {
       <View style={styles.card}>
         <Ionicons name="cloud-download-outline" size={22} color={GOLD.main} />
         <Text style={styles.text}>
-          {failed ? 'Close and reopen the app to use the new version.' : 'A new version of FitZone is ready.'}
+          {failed ? 'Close and reopen the app to use the new version.' : 'A new version of ShamFit is ready.'}
         </Text>
         {!failed && (
           <Pressable onPress={restart} disabled={isRestarting} style={styles.button} accessibilityRole="button">

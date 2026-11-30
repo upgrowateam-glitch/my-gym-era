@@ -14,7 +14,7 @@ export default function UserWorkouts() {
   const list = data.data ?? [];
   const done = list.filter((w) => w.completed).length;
   return (
-    <Page p={p} kicker="FITZONE" title="My Workouts" onRefresh={data.reload} refreshing={data.loading && !!data.data}>
+    <Page p={p} kicker="SHAMFIT" title="My Workouts" onRefresh={data.reload} refreshing={data.loading && !!data.data}>
       {data.error && <Notice text={data.error} />}
       {!data.data && !data.error && <Loading />}
       {data.data && list.length > 0 && (

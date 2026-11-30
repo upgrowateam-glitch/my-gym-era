@@ -76,7 +76,7 @@ function DayScreen({ date, setDate, diet }: {
   }
 
   return (
-    <Page p={p} kicker="FITZONE" title="Today" onRefresh={() => { void day.reload(); void diet.reload(); }} refreshing={day.loading && !!d}>
+    <Page p={p} kicker="SHAMFIT" title="Today" onRefresh={() => { void day.reload(); void diet.reload(); }} refreshing={day.loading && !!d}>
       {/* Day strip: last 6 days, today, tomorrow */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
         {Array.from({ length: 8 }, (_, i) => shift(today, i - 6)).map((x) => {

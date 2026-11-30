@@ -14,11 +14,11 @@ const LOGO = require('../../../assets/brand/logo.png');
 export function FitZoneLogo({ size = 34 }: { size?: number }) {
   const badge = Math.round(size * 1.5);
   return (
-    <View style={styles.logoRow} accessibilityRole="header" accessibilityLabel="FitZone">
+    <View style={styles.logoRow} accessibilityRole="header" accessibilityLabel="ShamFit">
       <Image source={LOGO} contentFit="contain" style={{ width: badge, height: badge, borderRadius: badge / 2 }}
         accessibilityIgnoresInvertColors />
       <Text style={[styles.logoText, { fontSize: size }]}>
-        Fit<Text style={{ color: c.mint }}>Zone</Text>
+        Sham<Text style={{ color: c.mint }}>Fit</Text>
       </Text>
     </View>
   );

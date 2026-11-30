@@ -27,7 +27,7 @@ export function Sidebar({ p, state, descriptors, navigateToTab, insets }: Bottom
       <View style={styles.brand}>
         <Image source={LOGO} style={styles.logo} contentFit="contain" accessibilityIgnoresInvertColors />
         <View>
-          <Text style={[styles.brandName, { color: p.text }]}>FitZone</Text>
+          <Text style={[styles.brandName, { color: p.text }]}>ShamFit</Text>
           <Text style={[styles.brandRole, { color: p.accent }]}>
             {actingAsTrainer ? `TRAINER · ${adminLabel.toUpperCase()}` : effectiveRole ? ROLE_LABELS[effectiveRole].toUpperCase() : ''}
           </Text>

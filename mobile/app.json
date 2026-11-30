@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "FitZone",
+    "name": "ShamFit",
     "slug": "my-gym-era",
     "scheme": "mygymera",
     "version": "1.0.2",
@@ -23,9 +23,9 @@
     },
     "web": {
       "favicon": "./assets/favicon.png",
-      "name": "FitZone",
+      "name": "ShamFit",
       "backgroundColor": "#050607",
-      "shortName": "FitZone"
+      "shortName": "ShamFit"
     },
     "runtimeVersion": {
       "policy": "appVersion"
@@ -54,7 +54,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "FitZone uses your photos and videos so admins can upload workout videos.",
+          "photosPermission": "ShamFit uses your photos and videos so admins can upload workout videos.",
           "cameraPermission": false,
           "microphonePermission": false
         }

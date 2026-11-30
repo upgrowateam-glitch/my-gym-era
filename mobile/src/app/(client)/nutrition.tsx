@@ -16,7 +16,7 @@ export default function UserNutrition() {
   const current = data.data?.current ?? null;
   const history = data.data?.history ?? [];
   return (
-    <Page p={p} kicker="FITZONE" title="My Nutrition" onRefresh={data.reload} refreshing={data.loading && !!data.data}>
+    <Page p={p} kicker="SHAMFIT" title="My Nutrition" onRefresh={data.reload} refreshing={data.loading && !!data.data}>
       {data.error && <Notice text={data.error} />}
       {!data.data && !data.error && <Loading />}
       {data.data && !current && (
