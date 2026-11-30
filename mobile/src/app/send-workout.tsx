@@ -144,11 +144,6 @@ function SendForm({ users, videos, userId: initialUser, videoId }: { users: User
 
   return (
     <View style={{ gap: 16 }}>
-      <View style={{ gap: 10 }}>
-        <Button p={p} label={sendLabel} icon="paper-plane-outline" loading={sending} onPress={send} />
-        {error && <Notice text={error} />}
-      </View>
-
       {/* 1. Who */}
       <Card p={p} style={{ gap: 12 }}>
         <Step n={1} text="Send to" />
@@ -208,6 +203,12 @@ function SendForm({ users, videos, userId: initialUser, videoId }: { users: User
               style={{ color: p.text, fontSize: 14, borderWidth: 1, borderColor: p.border, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8, outlineStyle: 'none' } as never} />
           </View>
         ))}
+        {picked.length > 0 && (
+          <View style={{ gap: 10 }}>
+            {error && <Notice text={error} />}
+            <Button p={p} label={sendLabel} icon="paper-plane-outline" loading={sending} onPress={send} />
+          </View>
+        )}
         {browsing && (
           <View style={{ gap: 10 }}>
             <Field p={p} label="Find videos" icon="search-outline" value={search} onChangeText={setSearch} placeholder="Exercise, category, equipment" />
