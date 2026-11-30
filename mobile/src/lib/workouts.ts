@@ -17,8 +17,8 @@ export interface WorkoutVideo {
   categoryName: string;
   title: string;
   description: string;
-  source: VideoSource;
-  videoUrl: string;
+  source: VideoSource | null;
+  videoUrl: string | null;
   thumbnailUrl: string | null;
   difficulty: Difficulty;
   durationMinutes: number;

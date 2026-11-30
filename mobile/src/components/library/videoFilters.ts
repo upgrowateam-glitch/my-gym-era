@@ -15,7 +15,9 @@ export function videoFilterSections(categories: Category[] | null, withSort = tr
     { key: 'difficulty', title: 'Difficulty', options: DIFFICULTIES.map((d) => ({ value: d.value, label: d.label, color: d.color })) },
     { key: 'bodyPart', title: 'Body part', options: BODY_PARTS.map((b) => ({ value: b.value, label: b.label })) },
     { key: 'duration', title: 'Duration', options: DURATION.map(({ value, label }) => ({ value, label })) },
-    { key: 'source', title: 'Video type', options: [{ value: 'youtube', label: 'YouTube' }, { value: 'upload', label: 'Uploaded' }] },
+    { key: 'source', title: 'Video type', options: [
+      { value: 'youtube', label: 'YouTube' }, { value: 'upload', label: 'Uploaded' }, { value: 'none', label: 'No video yet' },
+    ] },
     ...(withSort ? [{ key: 'sort', title: 'Sort by', single: true, defaultValue: 'newest', options: [
       { value: 'newest', label: 'Newest first' }, { value: 'name', label: 'Name A–Z' }, { value: 'shortest', label: 'Shortest first' },
     ] }] : []),
@@ -29,7 +31,7 @@ export function applyVideoFilters(videos: WorkoutVideo[], v: FilterValue, search
     .filter((x) => matches(v, 'category', (c) => x.categoryId === c) && matches(v, 'difficulty', (d) => x.difficulty === d)
       && matches(v, 'bodyPart', (b) => x.bodyParts.includes(b as WorkoutVideo['bodyParts'][number]))
       && matches(v, 'duration', (d) => DURATION.find((o) => o.value === d)!.test(x.durationMinutes))
-      && matches(v, 'source', (s) => x.source === s)
+      && matches(v, 'source', (s) => (s === 'none' ? !x.source : x.source === s))
       && (!q || x.title.toLowerCase().includes(q) || x.description.toLowerCase().includes(q) || x.equipment.toLowerCase().includes(q)
         || x.categoryName.toLowerCase().includes(q)))
     .sort((a, b) => (sort === 'name' ? a.title.localeCompare(b.title)

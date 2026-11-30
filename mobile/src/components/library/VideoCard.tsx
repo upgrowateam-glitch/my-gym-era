@@ -8,20 +8,24 @@ import { bodyPartsText, difficultyOf, type WorkoutVideo } from '@/lib/workouts';
 import type { Palette } from '@/components/ui/UI';
 
 export function VideoThumb({ p, video, height = 150 }: {
-  p: Palette; video: Pick<WorkoutVideo, 'thumbnailUrl' | 'source' | 'durationMinutes'>; height?: number;
+  p: Palette; video: Pick<WorkoutVideo, 'thumbnailUrl' | 'source' | 'videoUrl' | 'durationMinutes'>; height?: number;
 }) {
   const small = height < 90; // tiny thumbnail in lists: just the play icon
+  const hasVideo = !!(video.source && video.videoUrl);
   return (
     <View style={{ height, backgroundColor: p.elevated, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
       {video.thumbnailUrl
         ? <Image source={{ uri: video.thumbnailUrl }} style={{ position: 'absolute', inset: 0 }} contentFit="cover" />
-        : <Ionicons name="film-outline" size={34} color={p.textSecondary} />}
-      <View style={{ position: 'absolute', alignItems: 'center', justifyContent: 'center', width: small ? 28 : 44, height: small ? 28 : 44, borderRadius: 22, backgroundColor: 'rgba(0,0,0,0.55)' }}>
-        <Ionicons name="play" size={small ? 14 : 22} color="#fff" style={{ marginLeft: small ? 2 : 3 }} />
-      </View>
+        : <Ionicons name={hasVideo ? 'film-outline' : 'barbell-outline'} size={small ? 24 : 34} color={hasVideo ? p.textSecondary : p.accent} />}
+      {hasVideo && (
+        <View style={{ position: 'absolute', alignItems: 'center', justifyContent: 'center', width: small ? 28 : 44, height: small ? 28 : 44, borderRadius: 22, backgroundColor: 'rgba(0,0,0,0.55)' }}>
+          <Ionicons name="play" size={small ? 14 : 22} color="#fff" style={{ marginLeft: small ? 2 : 3 }} />
+        </View>
+      )}
       {!small && (
         <View style={{ position: 'absolute', right: 8, bottom: 8, flexDirection: 'row', gap: 6 }}>
           {video.source === 'youtube' && <Tag text="YouTube" />}
+          {!hasVideo && <Tag text="No video" />}
           <Tag text={`${video.durationMinutes} min`} />
         </View>
       )}

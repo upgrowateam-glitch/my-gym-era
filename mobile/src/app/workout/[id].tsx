@@ -101,17 +101,25 @@ function WorkoutPage() {
                     {exerciseText(item) ? <Text style={{ color: p.accent, fontSize: 14, fontWeight: '800' }}>{exerciseText(item)}</Text> : null}
                     {item.note ? <Text style={{ color: p.text, fontSize: 13 }}>{item.note}</Text> : null}
                     <Text style={{ color: p.textSecondary, fontSize: 12.5 }} numberOfLines={1}>
-                      {item.video ? `${item.video.durationMinutes} min · ${bodyPartsText(item.video.bodyParts)}` : 'This video was removed from the library'}
+                      {item.video ? `${item.video.durationMinutes} min · ${bodyPartsText(item.video.bodyParts)}` : 'This exercise was removed from the library'}
                     </Text>
                   </View>
                   {done
                     ? <Ionicons name="checkmark-circle" size={26} color="#4ADE80" />
-                    : item.video && <Ionicons name={expanded ? 'chevron-up' : 'play-circle-outline'} size={26} color={p.accent} />}
+                    : item.video && (
+                      <Ionicons
+                        name={expanded ? 'chevron-up' : item.video.videoUrl ? 'play-circle-outline' : 'chevron-down'}
+                        size={26}
+                        color={p.accent}
+                      />
+                    )}
                 </Pressable>
 
                 {expanded && item.video && (
                   <View style={{ paddingHorizontal: 14, gap: 10 }}>
-                    <VideoPlayer source={item.video.source} url={item.video.videoUrl} />
+                    {item.video.source && item.video.videoUrl ? (
+                      <VideoPlayer source={item.video.source} url={item.video.videoUrl} />
+                    ) : null}
                     <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                       <DifficultyBadge value={item.video.difficulty} />
                       {item.video.equipment ? <Text style={{ color: p.textSecondary, fontSize: 13 }}>Equipment: {item.video.equipment}</Text> : null}

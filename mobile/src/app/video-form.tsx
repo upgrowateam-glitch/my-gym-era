@@ -28,26 +28,29 @@ export default function VideoFormRoute() {
 }
 
 function VideoFormPage() {
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, source } = useLocalSearchParams<{ id?: string; source?: string }>();
+  const initialSource = source === 'upload' || source === 'youtube' ? source : undefined;
   const data = useApi(async () => ({
     categories: await library.categories(),
     video: id ? await library.video(id) : null,
   }));
   return (
-    <BackPage p={p} kicker="WORKOUT LIBRARY" title={id ? 'Edit video' : 'Add video'} maxWidth={760}>
+    <BackPage p={p} kicker="WORKOUT LIBRARY" title={id ? 'Edit workout' : 'Add workout'} maxWidth={760}>
       {data.error && <Notice text={data.error} />}
       {!data.data && !data.error && <Loading />}
-      {data.data && <VideoForm categories={data.data.categories} video={data.data.video} />}
+      {data.data && <VideoForm categories={data.data.categories} video={data.data.video} initialSource={initialSource} />}
     </BackPage>
   );
 }
 
-function VideoForm({ categories, video }: { categories: Category[]; video: WorkoutVideo | null }) {
+function VideoForm({ categories, video, initialSource }: {
+  categories: Category[]; video: WorkoutVideo | null; initialSource?: VideoSource;
+}) {
   const [title, setTitle] = useState(video?.title ?? '');
   const [categoryId, setCategoryId] = useState(video?.categoryId ?? categories[0]?.id ?? '');
-  const [source, setSource] = useState<VideoSource>(video?.source ?? 'upload');
-  const [youtube, setYoutube] = useState(video?.source === 'youtube' ? video.videoUrl : '');
-  const [fileUrl, setFileUrl] = useState(video?.source === 'upload' ? video.videoUrl : '');
+  const [source, setSource] = useState<VideoSource | 'none'>(initialSource ?? (video ? (video.source ?? 'none') : 'upload'));
+  const [youtube, setYoutube] = useState(video?.source === 'youtube' && video.videoUrl ? video.videoUrl : '');
+  const [fileUrl, setFileUrl] = useState(video?.source === 'upload' && video.videoUrl ? video.videoUrl : '');
   const [fileName, setFileName] = useState<string | null>(null);
   const [cover, setCover] = useState<string | null>(video?.source === 'upload' ? video.thumbnailUrl : null);
   const [difficulty, setDifficulty] = useState<Difficulty>(video?.difficulty ?? 'beginner');
@@ -105,9 +108,10 @@ function VideoForm({ categories, video }: { categories: Category[]; video: Worko
     setSaving(true);
     try {
       const saved = await library.saveVideo(video?.id ?? null, {
-        title: title.trim(), categoryId, source, difficulty, durationMinutes: minutes, bodyParts,
+        title: title.trim(), categoryId, difficulty, durationMinutes: minutes, bodyParts,
         equipment: equipment.trim(), description: description.trim(),
-        videoUrl: source === 'youtube' ? youtube.trim() : fileUrl,
+        source: source === 'none' ? null : source,
+        videoUrl: source === 'youtube' ? youtube.trim() : source === 'upload' ? fileUrl : null,
         thumbnailUrl: source === 'upload' ? cover : null,
       });
       router.replace(`/video/${saved.id}`);
@@ -129,9 +133,15 @@ function VideoForm({ categories, video }: { categories: Category[]; video: Worko
       <Card p={p} style={{ gap: 14 }}>
         <Label text="Video" />
         <Chips p={p} value={source} onChange={setSource} options={[
-          { value: 'upload' as const, label: 'Upload a file' }, { value: 'youtube' as const, label: 'YouTube link' },
+          { value: 'upload' as const, label: 'Upload a file' },
+          { value: 'youtube' as const, label: 'YouTube link' },
+          { value: 'none' as const, label: 'No video yet' },
         ]} />
-        {source === 'youtube' ? (
+        {source === 'none' ? (
+          <Text style={{ color: p.textSecondary, fontSize: 13.5, lineHeight: 20 }}>
+            Saved without a video for now. You can add a YouTube link or upload a video any time by editing this workout.
+          </Text>
+        ) : source === 'youtube' ? (
           <>
             <Field p={p} label="YouTube link" icon="logo-youtube" value={youtube} onChangeText={setYoutube}
               placeholder="https://youtu.be/..." autoCapitalize="none" keyboardType="url" />

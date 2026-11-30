@@ -2,6 +2,7 @@
 // Super Admin / Admins: Edit, Delete. Trainers (and admins): "Send in a workout".
 
 import { Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '@/lib/auth';
 import { ApiError } from '@/lib/api';
@@ -50,7 +51,27 @@ function VideoPage() {
       {!v && !data.error && <Loading />}
       {v && (
         <>
-          <VideoPlayer source={v.source} url={v.videoUrl} />
+          {v.source && v.videoUrl ? (
+            <VideoPlayer source={v.source} url={v.videoUrl} />
+          ) : (
+            <Card p={p} style={{ alignItems: 'center', gap: 10, paddingVertical: 24 }}>
+              <Ionicons name="videocam-outline" size={34} color={p.accent} />
+              <Text style={{ color: p.text, fontSize: 16, fontWeight: '800' }}>No video added yet</Text>
+              <Text style={{ color: p.textSecondary, fontSize: 13.5, textAlign: 'center' }}>
+                {canEdit
+                  ? 'Attach a YouTube link or upload a workout video so trainers and users can watch it.'
+                  : 'An admin can add a YouTube link or upload a video for this workout.'}
+              </Text>
+              {canEdit && (
+                <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap', justifyContent: 'center', marginTop: 4 }}>
+                  <Button p={p} small label="Upload video" icon="cloud-upload-outline"
+                    onPress={() => router.push({ pathname: '/video-form', params: { id: v.id, source: 'upload' } })} />
+                  <Button p={p} small kind="outline" label="Add YouTube link" icon="logo-youtube"
+                    onPress={() => router.push({ pathname: '/video-form', params: { id: v.id, source: 'youtube' } })} />
+                </View>
+              )}
+            </Card>
+          )}
           <View style={{ gap: 6 }}>
             <Text style={{ color: p.accent, fontSize: 12, fontWeight: '800', letterSpacing: 1.5 }}>{v.categoryName.toUpperCase()}</Text>
             <Text style={{ color: p.text, fontSize: 24, fontWeight: '800' }}>{v.title}</Text>

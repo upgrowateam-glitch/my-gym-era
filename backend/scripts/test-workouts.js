@@ -90,6 +90,12 @@ async function run() {
     token: admin.token, body: { video: { ...good, bodyParts: [] } } })).status === 400);
   check('Trainer cannot add a video → 403', (await api('POST', '/api/library/videos', {
     token: trainer.token, body: { video: good } })).status === 403);
+  const noVid = await api('POST', '/api/library/videos', {
+    token: admin.token, body: { video: { ...good, title: 'Walking', source: null, videoUrl: null, thumbnailUrl: null } } });
+  check('Admin adds a workout without a video yet', noVid.status === 201 && noVid.data.video.source === null && noVid.data.video.videoUrl === null, noVid);
+  const attached = await api('PUT', `/api/library/videos/${noVid.data?.video?.id}`, {
+    token: admin.token, body: { video: { ...good, title: 'Walking' } } });
+  check('Admin can later attach a YouTube link to it', attached.status === 200 && attached.data.video.source === 'youtube', attached);
   const list = await api('GET', '/api/library/videos', { token: trainer.token });
   check('Trainer sees the videos', list.status === 200 && list.data.videos.some((x) => x.id === videoId));
   const upd = await api('PUT', `/api/library/videos/${videoId}`, { token: admin.token, body: { video: { ...good, title: 'Push-ups (knees)', difficulty: 'intermediate' } } });

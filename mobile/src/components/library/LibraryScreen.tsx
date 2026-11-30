@@ -36,7 +36,7 @@ export function LibraryScreen({ p, canEdit, canSend }: { p: Palette; canEdit: bo
         <Kpi minWidth={140} icon="albums-outline" label="Categories" value={cats.data?.length}
           onPress={canEdit ? () => setShowCats(!showCats) : undefined} note={canEdit ? 'Tap to manage' : undefined} />
         <Kpi minWidth={140} icon="logo-youtube" label="YouTube / uploaded" value={vids.data ? videos.filter((v) => v.source === 'youtube').length : undefined}
-          note={vids.data ? `${videos.filter((v) => v.source === 'upload').length} uploaded` : undefined} />
+          note={vids.data ? `${videos.filter((v) => v.source === 'upload').length} uploaded · ${videos.filter((v) => !v.source).length} no video` : undefined} />
       </KpiRow>
 
       <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>

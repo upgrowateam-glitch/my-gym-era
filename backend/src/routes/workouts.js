@@ -94,16 +94,23 @@ async function readVideo(body) {
   const { rows } = await query('SELECT 1 FROM workout_categories WHERE id = $1', [categoryId]);
   if (!rows[0]) throw badRequest('Choose a category.', 'invalid_category');
 
-  const source = v.oneOf(b.source, 'source', ['upload', 'youtube']);
-  let videoUrl = httpUrl(b.videoUrl, 'Video');
-  let thumbnailUrl = b.thumbnailUrl ? httpUrl(b.thumbnailUrl, 'Cover image') : null;
+  const source = b.source === undefined || b.source === null || b.source === ''
+    ? null
+    : v.oneOf(b.source, 'source', ['upload', 'youtube']);
+  let videoUrl = null;
+  let thumbnailUrl = null;
   if (source === 'youtube') {
+    videoUrl = httpUrl(b.videoUrl, 'Video');
     const id = youtubeId(videoUrl);
     if (!id) throw badRequest('That is not a YouTube video link.', 'invalid_youtube');
     videoUrl = `https://www.youtube.com/watch?v=${id}`;
-    thumbnailUrl = thumbnailUrl ?? `https://img.youtube.com/vi/${id}/hqdefault.jpg`;
-  } else if (!new URL(videoUrl).pathname.startsWith('/uploads/')) {
-    throw badRequest('Upload the video file first.', 'invalid_upload');
+    thumbnailUrl = b.thumbnailUrl ? httpUrl(b.thumbnailUrl, 'Cover image') : `https://img.youtube.com/vi/${id}/hqdefault.jpg`;
+  } else if (source === 'upload') {
+    videoUrl = httpUrl(b.videoUrl, 'Video');
+    if (!new URL(videoUrl).pathname.startsWith('/uploads/')) {
+      throw badRequest('Upload the video file first.', 'invalid_upload');
+    }
+    thumbnailUrl = b.thumbnailUrl ? httpUrl(b.thumbnailUrl, 'Cover image') : null;
   }
 
   const bodyParts = [...new Set(v.stringArray(b.bodyParts ?? [], 'bodyParts', { maxItems: BODY_PARTS.length }))];
