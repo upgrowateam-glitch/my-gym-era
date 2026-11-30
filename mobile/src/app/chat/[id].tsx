@@ -4,13 +4,13 @@
 
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
-  KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View,
+  Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ApiError } from '@/lib/api';
 import { homeRouteFor, useAuth } from '@/lib/auth';
 import {
@@ -61,7 +61,42 @@ function ChatScreen({ id, initialTopic, initialTab }: {
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const insets = useSafeAreaInsets();
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  const closedHeightRef = useRef(0);
+  const curHeightRef = useRef(0);
+  const kbHeightRef = useRef(0);
+  const kbOpenRef = useRef(false);
+  const [kbOpen, setKbOpen] = useState(false);
+  const [androidKbPad, setAndroidKbPad] = useState(0);
+
+  useEffect(() => {
+    const syncAndroidPad = () => {
+      if (Platform.OS !== 'android' || !kbOpenRef.current) return;
+      const shrink = Math.max(0, closedHeightRef.current - curHeightRef.current);
+      // If Android resized the window (adjustResize), subtract that shrink so we never double-pad.
+      setAndroidKbPad(shrink > 40 ? Math.max(0, kbHeightRef.current - shrink - insets.bottom) : kbHeightRef.current);
+    };
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const onShow = Keyboard.addListener(showEvent, (e) => {
+      kbOpenRef.current = true;
+      kbHeightRef.current = e.endCoordinates.height;
+      setKbOpen(true);
+      syncAndroidPad();
+      requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: true }));
+    });
+    const onHide = Keyboard.addListener(hideEvent, () => {
+      kbOpenRef.current = false;
+      kbHeightRef.current = 0;
+      setKbOpen(false);
+      setAndroidKbPad(0);
+    });
+    return () => {
+      onShow.remove();
+      onHide.remove();
+    };
+  }, [insets.bottom]);
 
   useEffect(() => {
     let cancelled = false;
@@ -148,7 +183,20 @@ function ChatScreen({ id, initialTopic, initialTab }: {
     : (chatName || 'User Chat');
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: p.bg }} edges={['top', 'left', 'right', 'bottom']}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: p.bg }} edges={['top', 'left', 'right']}>
+      <View
+        onLayout={(e) => {
+          const h = e.nativeEvent.layout.height;
+          curHeightRef.current = h;
+          if (!kbOpenRef.current) {
+            closedHeightRef.current = h;
+          } else if (Platform.OS === 'android') {
+            const shrink = Math.max(0, closedHeightRef.current - h);
+            setAndroidKbPad(shrink > 40 ? Math.max(0, kbHeightRef.current - shrink - insets.bottom) : kbHeightRef.current);
+          }
+        }}
+        style={{ flex: 1, paddingBottom: kbOpen ? (Platform.OS === 'android' ? androidKbPad : 0) : insets.bottom }}
+      >
       <KeyboardAvoidingView style={{ flex: 1, width: '100%', maxWidth: 860, alignSelf: 'center' }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {/* Header */}
@@ -195,6 +243,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
         ) : (
           <>
             <ScrollView ref={scroller} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 10 }}
+              keyboardShouldPersistTaps="handled"
               onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: false })}>
               {!messages && !error && <Loading />}
               {messages && messages.length === 0 && (
@@ -278,6 +327,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
                   selectionColor={p.accent}
                   multiline
                   maxLength={2000}
+                  onFocus={() => requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: true }))}
                   style={{
                     flex: 1, color: p.text, fontSize: 14.5, maxHeight: 100, paddingHorizontal: 12, paddingVertical: 9,
                     borderRadius: 14, borderWidth: 1, borderColor: p.border, backgroundColor: p.bg, outlineStyle: 'none',
@@ -295,6 +345,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
           </>
         )}
       </KeyboardAvoidingView>
+      </View>
     </SafeAreaView>
   );
 }
