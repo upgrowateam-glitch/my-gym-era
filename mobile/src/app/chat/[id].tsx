@@ -28,6 +28,13 @@ const TOPIC_COLORS: Record<ChatTopic, string> = {
   diet: '#4ADE80',
 };
 
+function calcAndroidKbPad(closedH: number, curH: number, kbH: number, bottomInset: number): number {
+  const shrink = Math.max(0, closedH - curH);
+  // On Android edge-to-edge, endCoordinates.height omits the bottom nav-bar inset (bottomInset);
+  // on adjustResize devices (shrink > 40), subtract the OS resize to avoid double-padding.
+  return shrink > 40 ? Math.max(0, kbH - shrink - bottomInset) : kbH + bottomInset + 4;
+}
+
 export default function ChatRoute() {
   return (
     <RequireRole roles={['client', 'trainer', 'admin', 'super_admin']}>
@@ -73,9 +80,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
   useEffect(() => {
     const syncAndroidPad = () => {
       if (Platform.OS !== 'android' || !kbOpenRef.current) return;
-      const shrink = Math.max(0, closedHeightRef.current - curHeightRef.current);
-      // If Android resized the window (adjustResize), subtract that shrink so we never double-pad.
-      setAndroidKbPad(shrink > 40 ? Math.max(0, kbHeightRef.current - shrink - insets.bottom) : kbHeightRef.current);
+      setAndroidKbPad(calcAndroidKbPad(closedHeightRef.current, curHeightRef.current, kbHeightRef.current, insets.bottom));
     };
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
@@ -191,8 +196,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
           if (!kbOpenRef.current) {
             closedHeightRef.current = h;
           } else if (Platform.OS === 'android') {
-            const shrink = Math.max(0, closedHeightRef.current - h);
-            setAndroidKbPad(shrink > 40 ? Math.max(0, kbHeightRef.current - shrink - insets.bottom) : kbHeightRef.current);
+            setAndroidKbPad(calcAndroidKbPad(closedHeightRef.current, h, kbHeightRef.current, insets.bottom));
           }
         }}
         style={{ flex: 1, paddingBottom: kbOpen ? (Platform.OS === 'android' ? androidKbPad : 0) : insets.bottom }}
