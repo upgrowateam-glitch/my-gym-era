@@ -21,6 +21,7 @@ import {
 import { ADMIN as p } from '@/theme/palettes';
 import { library } from '@/lib/workouts';
 import { foodsApi } from '@/lib/nutrition';
+import { progressApi } from '@/lib/progress';
 
 const go = (href: Href) => router.push(href);
 const NEEDS_VIEW_USERS = 'Needs the "View all users" access from the Super Admin.';
@@ -42,7 +43,7 @@ export default function AdminDashboard() {
   const inviteTrainers = can(user, 'invite_trainers');
 
   const data = useApi(async () => {
-    const [stats, trainers, users, categories, videos, foods, foodCategories] = await Promise.all([
+    const [stats, trainers, users, categories, videos, foods, foodCategories, progress] = await Promise.all([
       api.get<AdminStats>('/api/admin/stats'),
       api.get<{ trainers: TrainerSummary[] }>('/api/admin/trainers').then((r) => r.trainers),
       viewUsers ? api.get<{ users: User[] }>('/api/users', { role: 'client' }).then((r) => r.users) : Promise.resolve(null),
@@ -50,8 +51,9 @@ export default function AdminDashboard() {
       library.videos(),
       foodsApi.foods().then((r) => r.length),
       foodsApi.categories().then((r) => r.length),
+      viewUsers ? progressApi.adminOverview() : Promise.resolve(null),
     ]);
-    return { stats, trainers, users, categories, videos: videos.length, minutes: videos.reduce((n, v) => n + v.durationMinutes, 0), foods, foodCategories };
+    return { stats, trainers, users, categories, videos: videos.length, minutes: videos.reduce((n, v) => n + v.durationMinutes, 0), foods, foodCategories, progress };
   }, `dashboard:admin:${viewUsers}`);
   const d = data.data;
 
@@ -178,8 +180,19 @@ export default function AdminDashboard() {
                 )}
                 <Button p={p} label="Add a food" icon="add" onPress={() => go('/food-form')} />
               </Panel>
-              <Panel title="User progress overview" icon="trending-up-outline">
-                <Locked icon="construct-outline" text="Progress (workouts done, weight, activity) arrives with progress tracking." />
+              <Panel title="User progress overview" icon="trending-up-outline"
+                action={viewUsers ? { label: 'All users', onPress: () => go('/admin/users') } : undefined}>
+                {!viewUsers ? <Locked text={NEEDS_VIEW_USERS} /> : !d?.progress ? <Loading /> : (
+                  <>
+                    <MiniRow>
+                      <Mini label="Active (7d)" value={`${d.progress.totals.activeClients7d}/${d.progress.totals.clients}`} />
+                      <Mini label="Workouts" value={`${d.progress.totals.completedWorkouts}/${d.progress.totals.totalWorkouts}`} />
+                      <Mini label="Exercises (wk)" value={d.progress.totals.weekExercisesPlanned ? `${Math.round((d.progress.totals.weekExercisesDone / d.progress.totals.weekExercisesPlanned) * 100)}%` : '—'} />
+                      <Mini label="Meals (wk)" value={d.progress.totals.weekMealsPlanned ? `${Math.round((d.progress.totals.weekMealsDone / d.progress.totals.weekMealsPlanned) * 100)}%` : '—'} />
+                    </MiniRow>
+                    <Muted>Open any user to view their weight &amp; BMI history, daily activity, weekly report and progress photos.</Muted>
+                  </>
+                )}
               </Panel>
             </View>
           </Grid>

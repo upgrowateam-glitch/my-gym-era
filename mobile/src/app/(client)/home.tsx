@@ -96,17 +96,24 @@ export default function UserHome() {
         </Text>
       </Card>
 
+      <SectionTitle p={p} right={<Button p={p} small kind="outline" label="Open" onPress={() => router.push('/report')} />}>
+        My progress
+      </SectionTitle>
+      <Card p={p} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <Ionicons name="trending-up-outline" size={24} color={p.accent} />
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: p.text, fontSize: 15, fontWeight: '700' }}>Weight, BMI &amp; weekly report</Text>
+          <Text style={{ color: p.textSecondary, fontSize: 13 }}>Log weigh-ins, view daily activity and add progress photos.</Text>
+        </View>
+        <Button p={p} small kind="outline" label="View" onPress={() => router.push('/report')} />
+      </Card>
+
       <SectionTitle p={p}>Coming soon</SectionTitle>
       <Card p={p} style={{ gap: 10 }}>
-        {[
-          ['chatbubbles-outline', 'Chat with your trainer'],
-          ['trending-up-outline', 'Progress tracking'],
-        ].map(([icon, text]) => (
-          <View key={text} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <Ionicons name={icon as keyof typeof Ionicons.glyphMap} size={19} color={p.textSecondary} />
-            <Text style={{ color: p.textSecondary, fontSize: 14 }}>{text}</Text>
-          </View>
-        ))}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <Ionicons name="chatbubbles-outline" size={19} color={p.textSecondary} />
+          <Text style={{ color: p.textSecondary, fontSize: 14 }}>Chat with your trainer</Text>
+        </View>
       </Card>
 
       <Button p={p} kind="outline" label="Edit my profile" icon="create-outline" onPress={() => router.push('/more')} />

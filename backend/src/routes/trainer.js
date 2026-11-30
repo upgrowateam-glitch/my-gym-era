@@ -13,6 +13,7 @@ import { query } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { forbidden } from '../errors.js';
 import { USER_COLUMNS, canActAsTrainer, toPublicUser } from '../users/userModel.js';
+import { loadClientProgressSummaries } from './progress.js';
 import * as v from '../validate.js';
 
 export const trainerRouter = Router();
@@ -52,4 +53,9 @@ trainerRouter.get('/stats', async (req, res) => {
      FROM users WHERE role = 'client' AND trainer_id = $1`, [req.user.id]);
   const r = rows[0];
   res.json({ users: r.users, onboarding: r.onboarding, unreadMessages: r.unread_messages });
+});
+
+// Trainer sees progress ONLY for their own assigned active users.
+trainerRouter.get('/progress', async (req, res) => {
+  res.json(await loadClientProgressSummaries({ trainerId: req.user.id }));
 });

@@ -115,12 +115,19 @@ weightRouter.post('/weight/log', async (req, res) => {
         await client.query(
           `UPDATE diary_weigh_ins SET status = 'completed', weight = $1, completed_at = now() WHERE id = $2`,
           [weight, diaryId]);
+      } else if (!adminRequestId) {
+        // Ad-hoc weigh-in (no pending request or due diary week): store directly so it appears in Weight & BMI history.
+        const ins = await client.query(
+          `INSERT INTO diary_weigh_ins (user_id, scheduled_date, status, weight, completed_at)
+           VALUES ($1, now(), 'completed', $2, now()) RETURNING id`,
+          [userId, weight]);
+        diaryId = ins.rows[0].id;
       }
     }
     return { adminRequestId, diaryWeighInId: diaryId };
   });
 
-  res.json({ ok: true, ...result });
+  res.json({ ok: true, weight, ...result });
 });
 
 // ── History (streamWeightHistory) ───────────────────────────────────────────

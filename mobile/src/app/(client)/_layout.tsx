@@ -15,7 +15,7 @@ export default function UserLayout() {
         <Tabs.Screen name="workouts" options={{ title: 'Workouts', tabBarIcon: tabIcon('barbell-outline') }} />
         <Tabs.Screen name="nutrition" options={{ title: 'Nutrition', tabBarIcon: tabIcon('nutrition-outline') }} />
         <Tabs.Screen name="diary" options={{ title: 'Diary', tabBarIcon: tabIcon('calendar-outline'), href: null }} />
-        <Tabs.Screen name="report" options={{ title: 'Report', tabBarIcon: tabIcon('stats-chart-outline'), href: null }} />
+        <Tabs.Screen name="report" options={{ title: 'Progress', tabBarIcon: tabIcon('trending-up-outline') }} />
         <Tabs.Screen name="more" options={{ title: 'Profile', tabBarIcon: tabIcon('person-circle-outline') }} />
       </Tabs>
     </RequireRole>

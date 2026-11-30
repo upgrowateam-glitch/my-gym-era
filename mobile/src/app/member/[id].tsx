@@ -26,6 +26,7 @@ import { WorkoutRow } from '@/components/library/WorkoutList';
 import { workouts } from '@/lib/workouts';
 import { plansApi } from '@/lib/nutrition';
 import { FollowUpPanel, WeeklyPlanPanel } from '@/components/plans/PlanPanels';
+import { ProgressView } from '@/components/progress/ProgressView';
 import { dashboardStyles, Grid, Loading, Mini, MiniRow, Muted, Panel, shortDate, TWO_COLUMNS_MIN, AMBER } from '@/components/staff/DashboardUI';
 import { SUPER as p } from '@/theme/palettes';
 
@@ -76,6 +77,10 @@ function MemberProfile() {
                 : null} />
           )}
           {d && <FollowUpPanel p={p} userId={d.account.uid} />}
+          {d && d.account.role === 'client' && (
+            <ProgressView p={p} userId={d.account.uid} active={!d.account.isArchived}
+              canEditPhotos={effectiveRole === 'super_admin' || effectiveRole === 'admin'} />
+          )}
           {d && <WeeklyPlanPanel p={p} userId={d.account.uid} active={!d.account.isArchived} />}
           {d && <WorkoutsPanel userId={d.account.uid} active={!d.account.isArchived} />}
           {d && <NutritionPanel userId={d.account.uid} active={!d.account.isArchived} />}

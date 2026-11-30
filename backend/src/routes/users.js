@@ -37,6 +37,7 @@ import * as v from '../validate.js';
 import { SECTIONS, validateSection, toPublicFitness } from '../users/fitnessProfile.js';
 import { plansRouter } from './plans.js';
 import { weightRouter } from './weight.js';
+import { progressRouter } from './progress.js';
 
 export const usersRouter = Router();
 usersRouter.use(requireAuth);
@@ -387,3 +388,4 @@ userRouter.post('/fitness-profile/complete', selfOrAdmin, async (req, res) => {
 // ── Nested data ─────────────────────────────────────────────────────────────
 userRouter.use('/plans', plansRouter);
 userRouter.use('/', weightRouter);
+userRouter.use('/', progressRouter);

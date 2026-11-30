@@ -18,6 +18,7 @@ import * as v from '../validate.js';
 import { badRequest, forbidden } from '../errors.js';
 import { canActAsTrainer, hasPermission, normaliseWhatsapp } from '../users/userModel.js';
 import { getSetting, setSetting } from '../settings.js';
+import { loadClientProgressSummaries } from './progress.js';
 
 export const adminRouter = Router();
 adminRouter.use(requireAuth, requireRole('admin'));
@@ -123,6 +124,13 @@ adminRouter.put('/settings', requireRole('super_admin'), async (req, res) => {
     await setSetting('support_whatsapp', number, req.user.id);
   }
   res.json({ settings: { supportWhatsapp: await getSetting('support_whatsapp') } });
+});
+
+adminRouter.get('/progress', async (req, res) => {
+  if (req.user.role === 'admin' && !hasPermission(req.user, 'view_users')) {
+    throw forbidden('Your account does not have access to this.', 'no_permission');
+  }
+  res.json(await loadClientProgressSummaries());
 });
 
 adminRouter.get('/overview', requireRole('super_admin'), async (_req, res) => {

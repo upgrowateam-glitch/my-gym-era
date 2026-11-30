@@ -96,6 +96,10 @@ uploadsRouter.post('/chat-image', receiveFile(10), async (req, res) => {
   res.status(201).json(await store(req, 'chat_images', ['image']));
 });
 
+uploadsRouter.post('/progress-photo', receiveFile(10), async (req, res) => {
+  res.status(201).json(await store(req, 'progress_photos', ['image']));
+});
+
 const MEDIA_FOLDERS = { media: 'media_library', exercises: 'exercises', workouts: 'workout_videos', foods: 'foods' };
 const readKind = (k) => (k === undefined ? 'media' : v.oneOf(k, 'kind', Object.keys(MEDIA_FOLDERS)));
 

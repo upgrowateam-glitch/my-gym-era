@@ -8,12 +8,13 @@ import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
+import { progressApi, type StaffProgressSummary } from '@/lib/progress';
 import { useApi } from '@/lib/useApi';
 import type { TrainerUser } from '@/lib/types';
 import { Button, Notice } from '@/components/ui/UI';
 import { useMasqueradeSwitch } from '@/components/staff/MasqueradeSwitch';
 import {
-  AMBER, dashboardStyles, fmt, Grid, Hero, Kpi, KpiRow, Loading, Locked, Muted, Panel, PersonRow, plural, shortDate,
+  AMBER, dashboardStyles, fmt, Grid, Hero, Kpi, KpiRow, Loading, Locked, Mini, MiniRow, Muted, Panel, PersonRow, plural, shortDate,
   TWO_COLUMNS_MIN,
 } from '@/components/staff/DashboardUI';
 import { TRAINER as p } from '@/theme/palettes';
@@ -24,13 +25,15 @@ export default function TrainerDashboard() {
   const { user } = useAuth();
   const { actingAsTrainer, adminLabel, switchToAdmin } = useMasqueradeSwitch();
   const data = useApi(async () => {
-    const [stats, list] = await Promise.all([
+    const [stats, list, progress] = await Promise.all([
       api.get<TrainerStats>('/api/trainer/stats'),
       api.get<{ users: TrainerUser[] }>('/api/trainer/users'),
+      progressApi.trainerOverview(),
     ]);
-    return { stats, users: list.users };
+    return { stats, users: list.users, progress };
   }, `dashboard:trainer:${user?.uid ?? ''}`);
   const d = data.data;
+  const prog: StaffProgressSummary | undefined = d?.progress;
 
   const [width, setWidth] = useState(0);
   const twoCols = width >= TWO_COLUMNS_MIN;
@@ -85,7 +88,29 @@ export default function TrainerDashboard() {
                 <Button p={p} kind="outline" label="Send a nutrition plan" icon="nutrition-outline" onPress={() => router.push('/nutrition-plan')} />
               </Panel>
               <Panel title="Progress tracking" icon="trending-up-outline">
-                <Locked icon="construct-outline" text="Your users' progress (workouts done, weight, activity) arrives with progress tracking." />
+                {!prog ? <Loading /> : prog.clients.length === 0 ? (
+                  <Muted>Assigned users&apos; weight, BMI, workouts and weekly adherence appear here.</Muted>
+                ) : (
+                  <>
+                    <MiniRow>
+                      <Mini label="Active (7d)" value={`${prog.totals.activeClients7d}/${prog.totals.clients}`} />
+                      <Mini label="Workouts" value={`${prog.totals.completedWorkouts}/${prog.totals.totalWorkouts}`} />
+                      <Mini label="Exercises (wk)" value={prog.totals.weekExercisesPlanned ? `${Math.round((prog.totals.weekExercisesDone / prog.totals.weekExercisesPlanned) * 100)}%` : '—'} />
+                      <Mini label="Meals (wk)" value={prog.totals.weekMealsPlanned ? `${Math.round((prog.totals.weekMealsDone / prog.totals.weekMealsPlanned) * 100)}%` : '—'} />
+                    </MiniRow>
+                    {prog.clients.slice(0, 5).map((c) => {
+                      const exPct = c.weekExercisesPlanned ? `${Math.round((c.weekExercisesDone / c.weekExercisesPlanned) * 100)}% ex.` : 'No workouts';
+                      const wt = c.currentWeightKg !== null ? `${c.currentWeightKg} kg` : 'No weigh-in';
+                      const bmi = c.bmi !== null ? `BMI ${c.bmi.toFixed(1)}` : null;
+                      return (
+                        <PersonRow key={c.uid} name={c.displayName || c.email} onPress={() => router.push(`/member/${c.uid}`)}
+                          right={`${c.activeDays7d}/7d`}
+                          detail={[wt, bmi, exPct].filter(Boolean).join(' · ')} />
+                      );
+                    })}
+                    <Muted>Showing only users assigned to you. Tap a user for their full progress &amp; photos.</Muted>
+                  </>
+                )}
               </Panel>
               <Panel title="Messages & feedback" icon="chatbubbles-outline">
                 <Locked icon="construct-outline" text="Chat with your users arrives in the messaging phase." />

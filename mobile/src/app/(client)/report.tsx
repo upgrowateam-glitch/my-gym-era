@@ -1,9 +1,14 @@
-import { ComingSoon } from '@/components/ComingSoon';
-import { USER } from '@/theme/palettes';
+// User → Progress: weight history, BMI history, workout completion,
+// daily activity, weekly progress report and optional progress photos.
 
-export default function ClientReport() {
+import { ProgressView } from '@/components/progress/ProgressView';
+import { Page } from '@/components/ui/UI';
+import { USER as p } from '@/theme/palettes';
+
+export default function ClientProgress() {
   return (
-    <ComingSoon title="Report" accent={USER.accent} background={USER.bg}
-      description="Progress report: weight history, completed workouts and nutrition." batch={3} />
+    <Page p={p} kicker="SHAMFIT" title="My Progress">
+      <ProgressView p={p} userId="me" isSelf />
+    </Page>
   );
 }
