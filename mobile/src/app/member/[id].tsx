@@ -27,6 +27,7 @@ import { workouts } from '@/lib/workouts';
 import { plansApi } from '@/lib/nutrition';
 import { FollowUpPanel, WeeklyPlanPanel } from '@/components/plans/PlanPanels';
 import { ProgressView } from '@/components/progress/ProgressView';
+import { FeedbackPanel } from '@/components/chat/FeedbackPanel';
 import { dashboardStyles, Grid, Loading, Mini, MiniRow, Muted, Panel, shortDate, TWO_COLUMNS_MIN, AMBER } from '@/components/staff/DashboardUI';
 import { SUPER as p } from '@/theme/palettes';
 
@@ -75,6 +76,15 @@ function MemberProfile() {
               manage={effectiveRole === 'super_admin' || effectiveRole === 'admin'
                 ? <ManagePanel account={d.account} onChange={(u) => data.setData((cur) => (cur ? { ...cur, account: u } : cur))} />
                 : null} />
+          )}
+          {d && d.account.role === 'client' && (
+            <Panel title="Communication & feedback" icon="chatbubbles-outline"
+              action={{ label: 'Open chat', onPress: () => router.push(`/chat/${d.account.uid}`) }}>
+              <Muted>Send workout or diet feedback directly to {d.account.displayName || d.account.email}, or open the live message thread.</Muted>
+            </Panel>
+          )}
+          {d && d.account.role === 'client' && (
+            <FeedbackPanel p={p} userId={d.account.uid} clientName={d.account.displayName || d.account.email} />
           )}
           {d && <FollowUpPanel p={p} userId={d.account.uid} />}
           {d && d.account.role === 'client' && (

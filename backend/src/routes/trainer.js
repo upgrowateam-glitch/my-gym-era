@@ -14,6 +14,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { forbidden } from '../errors.js';
 import { USER_COLUMNS, canActAsTrainer, toPublicUser } from '../users/userModel.js';
 import { loadClientProgressSummaries } from './progress.js';
+import { toCoachFeedback } from './coachFeedback.js';
 import * as v from '../validate.js';
 
 export const trainerRouter = Router();
@@ -58,4 +59,18 @@ trainerRouter.get('/stats', async (req, res) => {
 // Trainer sees progress ONLY for their own assigned active users.
 trainerRouter.get('/progress', async (req, res) => {
   res.json(await loadClientProgressSummaries({ trainerId: req.user.id }));
+});
+
+// Trainer sees feedback history ONLY for their own assigned users.
+trainerRouter.get('/feedback', async (req, res) => {
+  const { rows } = await query(
+    `SELECT cf.*, u.display_name AS client_name
+     FROM coach_feedback cf
+     JOIN users u ON u.id = cf.client_id
+     WHERE u.trainer_id = $1 AND u.role = 'client'
+     ORDER BY cf.created_at DESC
+     LIMIT 60`,
+    [req.user.id],
+  );
+  res.json({ feedback: rows.map(toCoachFeedback) });
 });

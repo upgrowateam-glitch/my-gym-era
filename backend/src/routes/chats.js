@@ -17,11 +17,14 @@ import { query, withTransaction } from '../db.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
 import { emitToChat } from '../realtime.js';
-import { isStaffFor, isAdminRole } from '../users/userModel.js';
+import { canActAsTrainer, hasPermission, isStaffFor } from '../users/userModel.js';
 import * as v from '../validate.js';
 
 export const chatsRouter = Router();
 chatsRouter.use(requireAuth);
+
+export const CHAT_TOPICS = ['general', 'workout', 'diet'];
+const canSeeAllChats = (user) => user.role === 'super_admin' || (user.role === 'admin' && hasPermission(user, 'view_users'));
 
 const toChat = (r) => ({
   id: r.client_id,
@@ -36,7 +39,9 @@ const toChat = (r) => ({
 const toMessage = (r) => ({
   id: r.id,
   senderId: r.sender_id,
+  senderName: r.sender_name ?? null,
   senderRole: r.sender_role,
+  topic: r.topic ?? 'general',
   text: r.text,
   imageUrl: r.image_url,
   timestamp: r.sent_at,
@@ -49,22 +54,39 @@ const emptyChat = (client) => ({
 });
 
 chatsRouter.get('/', requireRole('admin', 'trainer'), async (req, res) => {
-  const { rows } = isAdminRole(req.user.role)
-    ? await query('SELECT * FROM chats ORDER BY last_message_time DESC')
-    : await query(
-      `SELECT c.* FROM chats c JOIN users u ON u.id = c.client_id
-       WHERE u.trainer_id = $1 ORDER BY c.last_message_time DESC`, [req.user.id]);
+  const trainerScope = req.query.scope === 'trainer';
+  if (trainerScope && !canActAsTrainer(req.user)) throw forbidden();
+  if (!trainerScope && canSeeAllChats(req.user)) {
+    const { rows } = await query('SELECT * FROM chats ORDER BY last_message_time DESC');
+    res.json({ chats: rows.map(toChat) });
+    return;
+  }
+  if (!canActAsTrainer(req.user)) throw forbidden();
+  const { rows } = await query(
+    `SELECT c.* FROM chats c JOIN users u ON u.id = c.client_id
+     WHERE u.trainer_id = $1 ORDER BY c.last_message_time DESC`, [req.user.id]);
   res.json({ chats: rows.map(toChat) });
 });
 
 chatsRouter.get('/unread-count', async (req, res) => {
-  const { rows } = isAdminRole(req.user.role)
-    ? await query('SELECT COALESCE(sum(unread_admin_count), 0)::int AS n FROM chats')
-    : req.user.role === 'trainer'
-    ? await query(
-      `SELECT COALESCE(sum(c.unread_admin_count), 0)::int AS n FROM chats c
-       JOIN users u ON u.id = c.client_id WHERE u.trainer_id = $1`, [req.user.id])
-    : await query('SELECT COALESCE(sum(unread_client_count), 0)::int AS n FROM chats WHERE client_id = $1', [req.user.id]);
+  if (req.user.role === 'client') {
+    const { rows } = await query('SELECT COALESCE(sum(unread_client_count), 0)::int AS n FROM chats WHERE client_id = $1', [req.user.id]);
+    res.json({ unread: rows[0].n });
+    return;
+  }
+  const trainerScope = req.query.scope === 'trainer';
+  if (!trainerScope && canSeeAllChats(req.user)) {
+    const { rows } = await query('SELECT COALESCE(sum(unread_admin_count), 0)::int AS n FROM chats');
+    res.json({ unread: rows[0].n });
+    return;
+  }
+  if (!canActAsTrainer(req.user)) {
+    res.json({ unread: 0 });
+    return;
+  }
+  const { rows } = await query(
+    `SELECT COALESCE(sum(c.unread_admin_count), 0)::int AS n FROM chats c
+     JOIN users u ON u.id = c.client_id WHERE u.trainer_id = $1`, [req.user.id]);
   res.json({ unread: rows[0].n });
 });
 
@@ -74,11 +96,19 @@ async function chatAccess(req, _res, next) {
   const self = id === req.user.id;
   if (!self && req.user.role === 'client') throw forbidden();
   const { rows } = await query('SELECT id, display_name, role, trainer_id FROM users WHERE id = $1', [id]);
-  // A trainer may only open chats of users assigned to them.
-  if (!self && req.user.role === 'trainer' && (!rows[0] || !isStaffFor(req.user, rows[0]))) throw forbidden();
-  if (!rows[0]) throw notFound('User not found.', 'user_not_found');
-  if (rows[0].role !== 'client') throw badRequest('Chats belong to user accounts.', 'not_a_client');
-  req.chatClient = rows[0];
+  const target = rows[0];
+  if (!self) {
+    if (!target) {
+      if (canSeeAllChats(req.user)) throw notFound('User not found.', 'user_not_found');
+      throw forbidden();
+    }
+    // Admins with view_users can open any client chat; trainers & coaching-only admins ONLY their own assigned users.
+    if (target.role === 'client' && !isStaffFor(req.user, target)) throw forbidden();
+    if (target.role !== 'client' && !canSeeAllChats(req.user)) throw forbidden();
+  }
+  if (!target) throw notFound('User not found.', 'user_not_found');
+  if (target.role !== 'client') throw badRequest('Chats belong to user accounts.', 'not_a_client');
+  req.chatClient = target;
   next();
 }
 
@@ -94,18 +124,28 @@ chatRouter.get('/messages', async (req, res) => {
   const limit = req.query.limit === undefined
     ? 50 : v.number(Number(req.query.limit), 'limit', { min: 1, max: 200, integer: true });
   const params = [req.chatClient.id, limit];
-  let before = '';
+  let filters = '';
   if (req.query.before !== undefined) {
     params.push(v.timestamp(req.query.before, 'before'));
-    before = 'AND sent_at < $3';
+    filters += ` AND m.sent_at < $${params.length}`;
+  }
+  if (req.query.topic !== undefined) {
+    params.push(v.oneOf(req.query.topic, 'topic', CHAT_TOPICS));
+    filters += ` AND m.topic = $${params.length}`;
   }
   const { rows } = await query(
-    `SELECT * FROM messages WHERE client_id = $1 ${before} ORDER BY sent_at DESC, id DESC LIMIT $2`, params);
+    `SELECT m.*, s.display_name AS sender_name
+     FROM messages m LEFT JOIN users s ON s.id = m.sender_id
+     WHERE m.client_id = $1 ${filters}
+     ORDER BY m.sent_at DESC, m.id DESC LIMIT $2`, params);
   res.json({ messages: rows.map(toMessage) });
 });
 
 chatRouter.post('/messages', async (req, res) => {
   const text = req.body?.text === undefined ? '' : v.string(req.body.text, 'text', { max: 5000 });
+  const topic = req.body?.topic === undefined || req.body?.topic === null
+    ? 'general'
+    : v.oneOf(req.body.topic, 'topic', CHAT_TOPICS);
   let imageUrl = null;
   if (req.body?.imageUrl !== undefined && req.body.imageUrl !== null) {
     imageUrl = v.string(req.body.imageUrl, 'imageUrl', { max: 2000 });
@@ -135,10 +175,13 @@ chatRouter.post('/messages', async (req, res) => {
       [clientId, req.chatClient.display_name, lastMessage,
         fromStaff ? 0 : 1, fromStaff ? 1 : 0]);
     const m = await client.query(
-      `INSERT INTO messages (client_id, sender_id, sender_role, text, image_url, sent_at)
-       VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-      [clientId, req.user.id, senderRole, text, imageUrl, c.rows[0].last_message_time]);
-    return { chat: toChat(c.rows[0]), message: toMessage(m.rows[0]) };
+      `INSERT INTO messages (client_id, sender_id, sender_role, topic, text, image_url, sent_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+      [clientId, req.user.id, senderRole, topic, text, imageUrl, c.rows[0].last_message_time]);
+    return {
+      chat: toChat(c.rows[0]),
+      message: toMessage({ ...m.rows[0], sender_name: req.user.display_name }),
+    };
   });
 
   emitToChat(clientId, 'message:new', { clientId, message }, req.chatClient.trainer_id);

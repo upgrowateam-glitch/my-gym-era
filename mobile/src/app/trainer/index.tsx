@@ -9,13 +9,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
 import { progressApi, type StaffProgressSummary } from '@/lib/progress';
+import { coachFeedbackApi, type CoachFeedback } from '@/lib/chat';
 import { useApi } from '@/lib/useApi';
 import type { TrainerUser } from '@/lib/types';
 import { Button, Notice } from '@/components/ui/UI';
 import { useMasqueradeSwitch } from '@/components/staff/MasqueradeSwitch';
 import {
-  AMBER, dashboardStyles, fmt, Grid, Hero, Kpi, KpiRow, Loading, Locked, Mini, MiniRow, Muted, Panel, PersonRow, plural, shortDate,
-  TWO_COLUMNS_MIN,
+  AMBER, dashboardStyles, fmt, Grid, Hero, Kpi, KpiRow, Loading, Muted, Panel, PersonRow, plural, shortDate,
+  TWO_COLUMNS_MIN, Mini, MiniRow,
 } from '@/components/staff/DashboardUI';
 import { TRAINER as p } from '@/theme/palettes';
 
@@ -25,15 +26,17 @@ export default function TrainerDashboard() {
   const { user } = useAuth();
   const { actingAsTrainer, adminLabel, switchToAdmin } = useMasqueradeSwitch();
   const data = useApi(async () => {
-    const [stats, list, progress] = await Promise.all([
+    const [stats, list, progress, feedback] = await Promise.all([
       api.get<TrainerStats>('/api/trainer/stats'),
       api.get<{ users: TrainerUser[] }>('/api/trainer/users'),
       progressApi.trainerOverview(),
+      coachFeedbackApi.trainerRecent(),
     ]);
-    return { stats, users: list.users, progress };
+    return { stats, users: list.users, progress, feedback };
   }, `dashboard:trainer:${user?.uid ?? ''}`);
   const d = data.data;
   const prog: StaffProgressSummary | undefined = d?.progress;
+  const recentFeedback: CoachFeedback[] = d?.feedback ?? [];
 
   const [width, setWidth] = useState(0);
   const twoCols = width >= TWO_COLUMNS_MIN;
@@ -112,8 +115,24 @@ export default function TrainerDashboard() {
                   </>
                 )}
               </Panel>
-              <Panel title="Messages & feedback" icon="chatbubbles-outline">
-                <Locked icon="construct-outline" text="Chat with your users arrives in the messaging phase." />
+              <Panel title="Messages & feedback" icon="chatbubbles-outline"
+                action={{ label: 'Open messages', onPress: () => router.push('/trainer/messages') }}>
+                {!d ? <Loading /> : (
+                  <>
+                    <Muted>
+                      {d.stats.unreadMessages
+                        ? `${plural(d.stats.unreadMessages, 'unread message')} from your assigned users.`
+                        : 'Private messaging & feedback only for your assigned users.'}
+                    </Muted>
+                    {recentFeedback.slice(0, 3).map((fb) => (
+                      <PersonRow key={fb.id} name={fb.clientName || fb.authorName || 'Assigned user'}
+                        onPress={() => router.push({ pathname: '/chat/[id]', params: { id: fb.clientId, tab: 'feedback' } })}
+                        right={fb.topic}
+                        detail={fb.message} />
+                    ))}
+                    <Button p={p} label="Messages & feedback" icon="chatbubbles-outline" onPress={() => router.push('/trainer/messages')} />
+                  </>
+                )}
               </Panel>
             </View>
           </Grid>

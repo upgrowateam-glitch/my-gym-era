@@ -8,6 +8,7 @@ import { Avatar, Button, Card, Page, SectionTitle } from '@/components/ui/UI';
 import { useApi } from '@/lib/useApi';
 import { todayKey, workouts } from '@/lib/workouts';
 import { plansApi } from '@/lib/nutrition';
+import { chatApi } from '@/lib/chat';
 import { WorkoutRow } from '@/components/library/WorkoutList';
 import { USER as p } from '@/theme/palettes';
 
@@ -15,6 +16,7 @@ export default function UserHome() {
   const { user } = useAuth();
   const list = useApi(() => workouts.of('me'), 'workouts:me');
   const diet = useApi(() => plansApi.of('me'), 'nutrition-plans:me');
+  const unread = useApi(() => chatApi.unreadCount(), 'chat:unread:me');
   if (!user) return null;
   const today = todayKey();
   const todays = (list.data ?? []).filter((w) => w.date === today);
@@ -94,6 +96,8 @@ export default function UserHome() {
         <Text style={{ color: p.text, fontSize: 15, flex: 1 }}>
           {user.trainerName ? `Your trainer is ${user.trainerName}.` : 'A trainer will be assigned to you soon.'}
         </Text>
+        <Button p={p} small kind="outline" label={unread.data ? `Chat (${unread.data})` : 'Chat'} icon="chatbubbles-outline"
+          onPress={() => router.push('/chat/me')} />
       </Card>
 
       <SectionTitle p={p} right={<Button p={p} small kind="outline" label="Open" onPress={() => router.push('/report')} />}>
@@ -108,11 +112,21 @@ export default function UserHome() {
         <Button p={p} small kind="outline" label="View" onPress={() => router.push('/report')} />
       </Card>
 
-      <SectionTitle p={p}>Coming soon</SectionTitle>
+      <SectionTitle p={p}>Messages &amp; feedback</SectionTitle>
       <Card p={p} style={{ gap: 10 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <Ionicons name="chatbubbles-outline" size={19} color={p.textSecondary} />
-          <Text style={{ color: p.textSecondary, fontSize: 14 }}>Chat with your trainer</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <Ionicons name="chatbubbles-outline" size={24} color={p.accent} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: p.text, fontSize: 15, fontWeight: '700' }}>Ask doubts &amp; share feedback</Text>
+            <Text style={{ color: p.textSecondary, fontSize: 13 }}>
+              {unread.data ? `${unread.data} unread message${unread.data === 1 ? '' : 's'} from your coach.` : 'Workout doubts, diet doubts & feedback history.'}
+            </Text>
+          </View>
+        </View>
+        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+          <Button p={p} small label="Open chat" icon="chatbubbles-outline" onPress={() => router.push('/chat/me')} />
+          <Button p={p} small kind="outline" label="Feedback history" icon="star-outline"
+            onPress={() => router.push({ pathname: '/chat/[id]', params: { id: 'me', tab: 'feedback' } })} />
         </View>
       </Card>
 

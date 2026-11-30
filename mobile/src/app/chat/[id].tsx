@@ -1,0 +1,300 @@
+// Phase 9: Trainer ↔ assigned User chat (general, workout doubts, diet doubts)
+// and bidirectional coaching Feedback & History.
+// Route: /chat/me (User) or /chat/<clientId> (assigned Trainer / Admin / Super Admin).
+
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import {
+  KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View,
+} from 'react-native';
+import { Image } from 'expo-image';
+import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
+import { router, useLocalSearchParams } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { ApiError } from '@/lib/api';
+import { homeRouteFor, useAuth } from '@/lib/auth';
+import {
+  CHAT_TOPICS, chatApi, uploadChatImage, type ChatMessage, type ChatTopic,
+} from '@/lib/chat';
+import { FeedbackPanel } from '@/components/chat/FeedbackPanel';
+import { RequireRole } from '@/components/RequireRole';
+import { Chips, Notice } from '@/components/ui/UI';
+import { Loading } from '@/components/staff/DashboardUI';
+import { SUPER as p } from '@/theme/palettes';
+
+const TOPIC_COLORS: Record<ChatTopic, string> = {
+  general: '#9CA3AF',
+  workout: '#C9A66B',
+  diet: '#4ADE80',
+};
+
+export default function ChatRoute() {
+  return (
+    <RequireRole roles={['client', 'trainer', 'admin', 'super_admin']}>
+      <ChatPage />
+    </RequireRole>
+  );
+}
+
+function ChatPage() {
+  const params = useLocalSearchParams<{ id: string; topic?: string; tab?: string }>();
+  const id = params.id || 'me';
+  const initialTopic: ChatTopic = params.topic === 'workout' || params.topic === 'diet' ? params.topic : 'general';
+  const initialTab = params.tab === 'feedback' ? 'feedback' : 'chat';
+
+  return <ChatScreen key={id} id={id} initialTopic={initialTopic} initialTab={initialTab} />;
+}
+
+function ChatScreen({ id, initialTopic, initialTab }: {
+  id: string; initialTopic: ChatTopic; initialTab: 'chat' | 'feedback';
+}) {
+  const { user, masqueradeRole } = useAuth();
+  const isClient = user?.role === 'client';
+  const targetUserId = isClient ? 'me' : id;
+
+  const [tab, setTab] = useState<'chat' | 'feedback'>(initialTab);
+  const [filterTopic, setFilterTopic] = useState<'all' | ChatTopic>('all');
+  const [composeTopic, setComposeTopic] = useState<ChatTopic>(initialTopic);
+  const [chatName, setChatName] = useState('');
+  const [messages, setMessages] = useState<ChatMessage[] | null>(null);
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const sync = () => {
+      Promise.all([
+        chatApi.get(targetUserId),
+        chatApi.messages(targetUserId, filterTopic === 'all' ? undefined : filterTopic),
+      ]).then(([thread, msgs]) => {
+        if (cancelled) return;
+        setChatName(thread.clientName);
+        // Backend returns newest first; show oldest at top, newest at bottom.
+        setMessages([...msgs].reverse());
+        const hasUnread = isClient ? thread.unreadClientCount > 0 : thread.unreadAdminCount > 0;
+        if (hasUnread) void chatApi.markRead(targetUserId);
+        setError(null);
+      }).catch((e) => {
+        if (!cancelled) setError(e instanceof ApiError ? e.message : 'Could not open this chat.');
+      });
+    };
+    sync();
+    if (tab !== 'chat') return () => { cancelled = true; };
+    const timer = setInterval(sync, 4000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [targetUserId, filterTopic, isClient, tab]);
+
+  async function sendText() {
+    const trimmed = text.trim();
+    if (!trimmed || sending) return;
+    setSending(true);
+    setError(null);
+    try {
+      const r = await chatApi.send(targetUserId, { text: trimmed, topic: composeTopic });
+      setText('');
+      if (filterTopic === 'all' || filterTopic === composeTopic) {
+        setMessages((cur) => [...(cur ?? []), r.message]);
+        requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: true }));
+      } else {
+        setFilterTopic('all');
+      }
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Could not send message.');
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function sendImage() {
+    if (uploading || sending) return;
+    const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.75 });
+    if (picked.canceled || !picked.assets[0]) return;
+    setUploading(true);
+    setError(null);
+    try {
+      const imageUrl = await uploadChatImage(picked.assets[0]);
+      const r = await chatApi.send(targetUserId, {
+        text: text.trim() || undefined,
+        imageUrl,
+        topic: composeTopic,
+      });
+      setText('');
+      if (filterTopic === 'all' || filterTopic === composeTopic) {
+        setMessages((cur) => [...(cur ?? []), r.message]);
+        requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: true }));
+      } else {
+        setFilterTopic('all');
+      }
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Could not send image.');
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  const back = () => {
+    if (router.canGoBack()) router.back();
+    else if (user) router.replace(homeRouteFor(user, masqueradeRole));
+  };
+
+  const title = isClient
+    ? (user?.trainerName ? `Coach · ${user.trainerName}` : 'Coach Chat & Feedback')
+    : (chatName || 'User Chat');
+
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: p.bg }} edges={['top', 'left', 'right', 'bottom']}>
+      <KeyboardAvoidingView style={{ flex: 1, width: '100%', maxWidth: 860, alignSelf: 'center' }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        {/* Header */}
+        <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 10, gap: 10, borderBottomWidth: 1, borderBottomColor: p.border }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Pressable onPress={back} hitSlop={10} accessibilityRole="button"
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Ionicons name="chevron-back" size={22} color={p.accent} />
+              <Text style={{ color: p.accent, fontWeight: '700', fontSize: 14.5 }}>Back</Text>
+            </Pressable>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: p.text, fontSize: 17, fontWeight: '800' }} numberOfLines={1}>{title}</Text>
+              <Text style={{ color: p.textSecondary, fontSize: 12 }}>
+                {isClient ? 'Workout doubts, diet doubts & feedback' : 'Private coaching messages & feedback'}
+              </Text>
+            </View>
+          </View>
+          <Chips p={p} value={tab} onChange={setTab} options={[
+            { value: 'chat', label: '💬 Messages & Doubts' },
+            { value: 'feedback', label: '⭐ Feedback & History' },
+          ]} />
+          {tab === 'chat' && (
+            <Chips p={p} value={filterTopic} onChange={setFilterTopic} options={[
+              { value: 'all', label: 'All' },
+              { value: 'workout', label: 'Workout doubts' },
+              { value: 'diet', label: 'Diet doubts' },
+              { value: 'general', label: 'General' },
+            ]} />
+          )}
+        </View>
+
+        {error && <View style={{ paddingHorizontal: 16, paddingTop: 10 }}><Notice text={error} /></View>}
+
+        {isClient && !user?.trainerName && (
+          <View style={{ paddingHorizontal: 16, paddingTop: 10 }}>
+            <Notice kind="info" text="You do not have an assigned trainer yet. Once assigned, your trainer can see and reply here." />
+          </View>
+        )}
+
+        {tab === 'feedback' ? (
+          <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40, gap: 14 }} keyboardShouldPersistTaps="handled">
+            <FeedbackPanel p={p} userId={targetUserId} clientName={chatName} />
+          </ScrollView>
+        ) : (
+          <>
+            <ScrollView ref={scroller} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 10 }}
+              onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: false })}>
+              {!messages && !error && <Loading />}
+              {messages && messages.length === 0 && (
+                <View style={{ paddingVertical: 40, alignItems: 'center', gap: 8 }}>
+                  <Ionicons name="chatbubbles-outline" size={34} color={p.textSecondary} />
+                  <Text style={{ color: p.textSecondary, textAlign: 'center', maxWidth: 320 }}>
+                    {isClient
+                      ? 'Ask a workout doubt, diet doubt, or send a quick message to your trainer.'
+                      : 'No messages yet. Send a check-in or reply to your user below.'}
+                  </Text>
+                </View>
+              )}
+              {messages?.map((m) => {
+                const mine = isClient ? m.senderRole === 'client' : m.senderRole !== 'client';
+                const topicColor = TOPIC_COLORS[m.topic] ?? p.textSecondary;
+                return (
+                  <View key={m.id} style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '82%', gap: 4 }}>
+                    <View style={{
+                      padding: 12, borderRadius: 16, borderWidth: 1, gap: 6,
+                      backgroundColor: mine ? p.accent + '22' : p.card,
+                      borderColor: mine ? p.accent + '66' : p.border,
+                    }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <Text style={{ color: p.textSecondary, fontSize: 11, fontWeight: '700' }}>
+                          {mine ? 'You' : (m.senderName || (m.senderRole === 'client' ? (chatName || 'User') : 'Coach'))}
+                        </Text>
+                        {m.topic !== 'general' && (
+                          <View style={{ paddingHorizontal: 7, paddingVertical: 1, borderRadius: 999, backgroundColor: topicColor + '26' }}>
+                            <Text style={{ color: topicColor, fontSize: 10.5, fontWeight: '800' }}>
+                              {m.topic === 'workout' ? 'Workout doubt' : 'Diet doubt'}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                      {m.imageUrl && (
+                        <Image source={{ uri: m.imageUrl }} style={{ width: 210, height: 170, borderRadius: 10 }}
+                          contentFit="cover" cachePolicy="memory-disk" />
+                      )}
+                      {m.text ? <Text style={{ color: p.text, fontSize: 14.5, lineHeight: 20 }}>{m.text}</Text> : null}
+                    </View>
+                    <Text style={{ color: p.textSecondary, fontSize: 10.5, alignSelf: mine ? 'flex-end' : 'flex-start', paddingHorizontal: 4 }}>
+                      {new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      {mine ? (m.isRead ? ' · Read' : ' · Sent') : ''}
+                    </Text>
+                  </View>
+                );
+              })}
+            </ScrollView>
+
+            {/* Composer */}
+            <View style={{ padding: 12, gap: 8, borderTopWidth: 1, borderTopColor: p.border, backgroundColor: p.card }}>
+              <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+                {CHAT_TOPICS.map((t) => {
+                  const on = composeTopic === t.value;
+                  const tc = TOPIC_COLORS[t.value];
+                  return (
+                    <Pressable key={t.value} onPress={() => setComposeTopic(t.value)}
+                      style={{
+                        paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1,
+                        borderColor: on ? tc : p.border, backgroundColor: on ? tc + '24' : p.elevated,
+                      }}>
+                      <Text style={{ color: on ? tc : p.textSecondary, fontSize: 12, fontWeight: '700' }}>{t.label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Pressable onPress={() => void sendImage()} disabled={uploading} hitSlop={6} accessibilityLabel="Send photo"
+                  style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: p.elevated }}>
+                  <Ionicons name={uploading ? 'cloud-upload-outline' : 'image-outline'} size={20} color={p.accent} />
+                </Pressable>
+                <TextInput
+                  value={text}
+                  onChangeText={setText}
+                  placeholder={composeTopic === 'workout'
+                    ? 'Ask or reply about this workout...'
+                    : composeTopic === 'diet'
+                    ? 'Ask or reply about this diet...'
+                    : 'Write a message...'}
+                  placeholderTextColor={p.textSecondary + '99'}
+                  selectionColor={p.accent}
+                  multiline
+                  maxLength={2000}
+                  style={{
+                    flex: 1, color: p.text, fontSize: 14.5, maxHeight: 100, paddingHorizontal: 12, paddingVertical: 9,
+                    borderRadius: 14, borderWidth: 1, borderColor: p.border, backgroundColor: p.bg, outlineStyle: 'none',
+                  } as never}
+                />
+                <Pressable onPress={() => void sendText()} disabled={sending || !text.trim()} accessibilityRole="button"
+                  style={{
+                    width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center',
+                    backgroundColor: text.trim() ? p.accent : p.elevated, opacity: sending ? 0.6 : 1,
+                  }}>
+                  <Ionicons name="send" size={18} color={text.trim() ? p.onAccent : p.textSecondary} />
+                </Pressable>
+              </View>
+            </View>
+          </>
+        )}
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}

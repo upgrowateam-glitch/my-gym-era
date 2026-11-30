@@ -143,7 +143,12 @@ function WorkoutPage() {
             );
           })}
 
-          {!isUser && <Button p={p} kind="danger" label="Delete this workout" icon="trash-outline" onPress={cancel} />}
+          {isUser ? (
+            <Button p={p} kind="outline" icon="chatbubbles-outline" label="Ask workout doubt to trainer"
+              onPress={() => router.push({ pathname: '/chat/[id]', params: { id: 'me', topic: 'workout' } })} />
+          ) : (
+            <Button p={p} kind="danger" label="Delete this workout" icon="trash-outline" onPress={cancel} />
+          )}
         </>
       )}
     </BackPage>

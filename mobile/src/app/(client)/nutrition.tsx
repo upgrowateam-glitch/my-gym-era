@@ -7,7 +7,7 @@ import { router } from 'expo-router';
 import { useApi } from '@/lib/useApi';
 import { plansApi } from '@/lib/nutrition';
 import { PlanView } from '@/components/nutrition/NutritionUI';
-import { Notice, Page, SectionTitle } from '@/components/ui/UI';
+import { Button, Notice, Page, SectionTitle } from '@/components/ui/UI';
 import { Loading } from '@/components/staff/DashboardUI';
 import { USER as p } from '@/theme/palettes';
 
@@ -35,6 +35,8 @@ export default function UserNutrition() {
             </Text>
           </View>
           <PlanView p={p} plan={current} />
+          <Button p={p} kind="outline" icon="chatbubbles-outline" label="Ask diet doubt to trainer"
+            onPress={() => router.push({ pathname: '/chat/[id]', params: { id: 'me', topic: 'diet' } })} />
           <Text style={{ color: p.textSecondary, fontSize: 12, textAlign: 'center' }} onPress={() => router.push('/photo-credits')}>
             Food photos: <Text style={{ color: p.accent }}>credits</Text>
           </Text>
