@@ -6,7 +6,7 @@
 import { query } from '../db.js';
 
 /** Admin access switches set by the Super Admin. */
-export const PERMISSIONS = ['invite_trainers', 'manage_trainers', 'view_users'];
+export const PERMISSIONS = ['invite_trainers', 'manage_trainers', 'view_users', 'act_as_trainer'];
 
 /** Client ids an admin has selected as test clients (users.testClients). */
 export async function loadTestClients(userId) {
@@ -65,16 +65,25 @@ export function hasPermission(user, permission) {
   return user.role === 'admin' && (user.permissions ?? []).includes(permission);
 }
 
+/** true if this account can coach clients (a Trainer, Super Admin, or Admin with "Act as trainer"). */
+export function canActAsTrainer(user) {
+  if (!user) return false;
+  return user.role === 'trainer' || hasPermission(user, 'act_as_trainer');
+}
+
 /**
  * May this staff member see the given account (and its data)?
  *  - super admin: everyone
- *  - admin: users if "view_users" is on; trainers they manage
+ *  - admin: users if "view_users" is on, or users assigned to them when "act_as_trainer" is on; trainers they manage
  *  - trainer: only users assigned to them
  */
 export function canSeeAccount(staff, target) {
   if (staff.role === 'super_admin') return true;
   if (staff.role === 'admin') {
-    if (target.role === 'client') return hasPermission(staff, 'view_users');
+    if (target.role === 'client') {
+      return hasPermission(staff, 'view_users')
+        || (hasPermission(staff, 'act_as_trainer') && target.trainer_id === staff.id);
+    }
     // Their own trainers, or every trainer with "View all users" (to see who coaches whom).
     if (target.role === 'trainer') return target.managed_by === staff.id || hasPermission(staff, 'view_users');
     return false;

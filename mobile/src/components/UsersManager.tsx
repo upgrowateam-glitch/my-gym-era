@@ -34,7 +34,7 @@ export function UsersManager({ p, canToggle }: { p: Palette; canToggle: boolean 
   const [info, setInfo] = useState<string | null>(null);
 
   const list = useApi(() => api.get<{ users: User[] }>('/api/users', { role: 'client' }).then((r) => r.users));
-  const trainers = useApi(() => api.get<{ trainers: TrainerSummary[] }>('/api/admin/trainers', { scope: 'all' }).then((r) => r.trainers));
+  const trainers = useApi(() => api.get<{ trainers: TrainerSummary[] }>('/api/admin/trainers', { scope: 'all', assignable: 'true' }).then((r) => r.trainers));
 
   const users = list.data ?? [];
   const sections: FilterSection[] = [

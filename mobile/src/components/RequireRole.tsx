@@ -13,12 +13,12 @@ export function RequireRole({ roles, children, needsProfile }: {
   /** clients only: true = must have finished onboarding, false = must NOT have */
   needsProfile?: boolean;
 }) {
-  const { loading, user } = useAuth();
+  const { loading, user, effectiveRole, masqueradeRole } = useAuth();
   if (loading) return <LoadingScreen />;
-  if (!user) return <Redirect href="/login" />;
-  if (!roles.includes(user.role)) return <Redirect href={homeRouteFor(user)} />;
+  if (!user || !effectiveRole) return <Redirect href="/login" />;
+  if (!roles.includes(effectiveRole)) return <Redirect href={homeRouteFor(user, masqueradeRole)} />;
   if (user.role === 'client' && needsProfile !== undefined && user.profileCompleted !== needsProfile) {
-    return <Redirect href={homeRouteFor(user)} />;
+    return <Redirect href={homeRouteFor(user, masqueradeRole)} />;
   }
   return <>{children}</>;
 }

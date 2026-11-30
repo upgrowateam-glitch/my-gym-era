@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useAuth } from '@/lib/auth';
+import { can, useAuth } from '@/lib/auth';
 import { api, ApiError } from '@/lib/api';
 import { useApi } from '@/lib/useApi';
 import type { User } from '@/lib/types';
@@ -32,10 +32,10 @@ export default function NutritionPlanRoute() {
 
 function NutritionPlanPage() {
   const params = useLocalSearchParams<{ userId?: string }>();
-  const { user: me } = useAuth();
+  const { effectiveRole, user: me } = useAuth();
   const data = useApi(async () => {
     const [users, foods] = await Promise.all([
-      me?.role === 'trainer'
+      effectiveRole === 'trainer' || !can(me, 'view_users')
         ? api.get<{ users: User[] }>('/api/trainer/users').then((r) => r.users)
         : api.get<{ users: User[] }>('/api/users', { role: 'client', archived: 'false' }).then((r) => r.users),
       foodsApi.foods(),

@@ -10,6 +10,7 @@ import { useAuth } from '@/lib/auth';
 import { confirm } from '@/lib/confirm';
 import { ROLE_LABELS } from '@/lib/types';
 import { Avatar, type Palette } from '@/components/ui/UI';
+import { useMasqueradeSwitch } from './MasqueradeSwitch';
 
 const LOGO = require('../../../assets/brand/logo.png');
 
@@ -18,7 +19,8 @@ export const SIDEBAR_MIN_WIDTH = 900;
 export const SIDEBAR_WIDTH = 248;
 
 export function Sidebar({ p, state, descriptors, navigateToTab, insets }: BottomTabBarProps & { p: Palette }) {
-  const { user, logout } = useAuth();
+  const { user, effectiveRole, logout } = useAuth();
+  const { allowed, actingAsTrainer, adminLabel, toggle } = useMasqueradeSwitch();
 
   return (
     <View style={[styles.root, { backgroundColor: p.card, borderRightColor: p.border, paddingTop: insets.top + 22, paddingBottom: insets.bottom + 18 }]}>
@@ -26,7 +28,9 @@ export function Sidebar({ p, state, descriptors, navigateToTab, insets }: Bottom
         <Image source={LOGO} style={styles.logo} contentFit="contain" accessibilityIgnoresInvertColors />
         <View>
           <Text style={[styles.brandName, { color: p.text }]}>FitZone</Text>
-          <Text style={[styles.brandRole, { color: p.accent }]}>{user ? ROLE_LABELS[user.role].toUpperCase() : ''}</Text>
+          <Text style={[styles.brandRole, { color: p.accent }]}>
+            {actingAsTrainer ? `TRAINER · ${adminLabel.toUpperCase()}` : effectiveRole ? ROLE_LABELS[effectiveRole].toUpperCase() : ''}
+          </Text>
         </View>
       </View>
 
@@ -56,6 +60,20 @@ export function Sidebar({ p, state, descriptors, navigateToTab, insets }: Bottom
       </View>
 
       <View style={{ flex: 1 }} />
+
+      {allowed && (
+        <Pressable onPress={() => void toggle()} accessibilityRole="button"
+          style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+            styles.item,
+            { marginBottom: 8, borderWidth: 1, borderColor: p.accent + '66', backgroundColor: actingAsTrainer ? p.accent + '22' : p.elevated },
+            (pressed || hovered) && { opacity: 0.88 },
+          ]}>
+          <Ionicons name="swap-horizontal-outline" size={20} color={p.accent} />
+          <Text style={[styles.itemText, { color: p.accent }]}>
+            {actingAsTrainer ? `Back to ${adminLabel}` : 'Act as Trainer'}
+          </Text>
+        </Pressable>
+      )}
 
       {user && (
         <View style={[styles.userCard, { backgroundColor: p.elevated, borderColor: p.border }]}>

@@ -39,7 +39,7 @@ export default function MemberRoute() {
 
 function MemberProfile() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { user: me } = useAuth();
+  const { user: me, effectiveRole, masqueradeRole } = useAuth();
   const data = useApi(async () => {
     const [account, profile] = await Promise.all([
       api.get<{ user: User }>(`/api/users/${id}`).then((r) => r.user),
@@ -53,7 +53,7 @@ function MemberProfile() {
 
   const back = () => {
     if (router.canGoBack()) router.back();
-    else if (me) router.replace(homeRouteFor(me));
+    else if (me) router.replace(homeRouteFor(me, masqueradeRole));
   };
 
   return (
@@ -71,7 +71,7 @@ function MemberProfile() {
           {!d && !data.error && <Loading />}
           {d && (
             <Profile account={d.account} f={d.fitness} twoCols={twoCols}
-              manage={me?.role === 'super_admin' || me?.role === 'admin'
+              manage={effectiveRole === 'super_admin' || effectiveRole === 'admin'
                 ? <ManagePanel account={d.account} onChange={(u) => data.setData((cur) => (cur ? { ...cur, account: u } : cur))} />
                 : null} />
           )}
@@ -226,7 +226,7 @@ function Profile({ account: u, f, twoCols, manage }: { account: User; f: Fitness
 
 /** Staff actions: trainer and account status (same rules and popups as the Users list). */
 function ManagePanel({ account: u, onChange }: { account: User; onChange: (u: User) => void }) {
-  const trainers = useApi(() => api.get<{ trainers: TrainerSummary[] }>('/api/admin/trainers', { scope: 'all' }).then((r) => r.trainers));
+  const trainers = useApi(() => api.get<{ trainers: TrainerSummary[] }>('/api/admin/trainers', { scope: 'all', assignable: 'true' }).then((r) => r.trainers));
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

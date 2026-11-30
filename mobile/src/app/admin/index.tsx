@@ -13,6 +13,7 @@ import { api } from '@/lib/api';
 import { useApi } from '@/lib/useApi';
 import { ALL_PERMISSIONS, PERMISSION_LABELS, type AdminStats, type TrainerSummary, type User } from '@/lib/types';
 import { Button, Notice } from '@/components/ui/UI';
+import { useMasqueradeSwitch } from '@/components/staff/MasqueradeSwitch';
 import {
   Bars, dashboardStyles, fmt, Grid, Hero, plural, Kpi, KpiRow, Locked, Loading, Mini, MiniRow, Muted, Panel, PersonRow,
   shortDate, SubHead, TrainerLoadRow, TWO_COLUMNS_MIN, WarnBox, AMBER,
@@ -36,6 +37,7 @@ function signupsByMonth(users: User[]) {
 
 export default function AdminDashboard() {
   const { user } = useAuth();
+  const { allowed: canActTrainer, switchToTrainer } = useMasqueradeSwitch();
   const viewUsers = can(user, 'view_users');
   const inviteTrainers = can(user, 'invite_trainers');
 
@@ -75,6 +77,7 @@ export default function AdminDashboard() {
               .filter(Boolean).join(' · ') : ''}>
             {inviteTrainers && <Button p={p} small label="Invite trainer" icon="person-add-outline" onPress={() => go('/admin/invitations')} />}
             {viewUsers && <Button p={p} small kind="outline" label="Manage users" icon="people-outline" onPress={() => go('/admin/users')} />}
+            {canActTrainer && <Button p={p} small kind="outline" label="Act as Trainer" icon="swap-horizontal-outline" onPress={() => void switchToTrainer()} />}
           </Hero>
           {data.error && <Notice text={data.error} />}
 

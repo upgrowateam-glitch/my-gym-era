@@ -29,7 +29,7 @@ import { requireAuth, requireRole } from '../middleware/auth.js';
 import { userAccess, selfOrAdmin } from '../middleware/access.js';
 import {
   USER_COLUMNS, TRAINER_NAME_COLUMN, PERMISSIONS, toPublicUser, loadTestClients,
-  hasPermission, isAdminRole, normaliseWhatsapp,
+  canActAsTrainer, hasPermission, isAdminRole, normaliseWhatsapp,
 } from '../users/userModel.js';
 import { badRequest, forbidden, conflict } from '../errors.js';
 import * as v from '../validate.js';
@@ -178,8 +178,8 @@ userRouter.patch('/', selfOrAdmin, async (req, res) => {
       params,
     );
     const u = rows[0];
-    // A deactivated trainer's users go back to "unassigned".
-    if (u.role === 'trainer' && u.is_archived) {
+    // A deactivated trainer's (or coaching admin who lost trainer access) users go back to "unassigned".
+    if ((u.role === 'trainer' && u.is_archived) || (u.role === 'admin' && (u.is_archived || !canActAsTrainer(u)))) {
       await client.query('UPDATE users SET trainer_id = NULL WHERE trainer_id = $1', [u.id]);
     }
     return u;
@@ -209,9 +209,9 @@ userRouter.put('/trainer', requireRole('admin'), async (req, res) => {
   if (req.targetUser.role !== 'client') throw badRequest('Only users can be assigned to a trainer.', 'not_a_user');
   const trainerId = req.body?.trainerId === null ? null : v.string(req.body?.trainerId, 'trainerId', { max: 128, allowEmpty: false });
   if (trainerId) {
-    const { rows } = await query('SELECT role, is_archived FROM users WHERE id = $1', [trainerId]);
+    const { rows } = await query('SELECT role, is_archived, permissions FROM users WHERE id = $1', [trainerId]);
     const trainer = rows[0];
-    if (!trainer || trainer.role !== 'trainer' || trainer.is_archived) {
+    if (!trainer || trainer.is_archived || !canActAsTrainer(trainer)) {
       throw badRequest('Choose an active trainer.', 'invalid_trainer');
     }
   }

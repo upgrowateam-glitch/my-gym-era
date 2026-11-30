@@ -28,8 +28,8 @@ export default function VideoRoute() {
 
 function VideoPage() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { user } = useAuth();
-  const canEdit = user?.role === 'super_admin' || user?.role === 'admin';
+  const { effectiveRole } = useAuth();
+  const canEdit = effectiveRole === 'super_admin' || effectiveRole === 'admin';
   const data = useApi(() => library.video(id));
   const v = data.data;
   const [error, setError] = useState<string | null>(null);

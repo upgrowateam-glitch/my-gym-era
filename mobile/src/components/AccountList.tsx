@@ -45,9 +45,9 @@ export function AccountList({ p, roles, canToggle, canEditAccess, canAssignTrain
     return all.flatMap((r) => r.users);
   });
 
-  // All active trainers in the gym (both Super Admin and Admins may assign any of them).
+  // All active coaches in the gym (trainers, Super Admin, and Admins with "Act as trainer").
   const trainers = useApi(async () => (canAssignTrainer
-    ? (await api.get<{ trainers: TrainerSummary[] }>('/api/admin/trainers', { scope: 'all' })).trainers
+    ? (await api.get<{ trainers: TrainerSummary[] }>('/api/admin/trainers', { scope: 'all', assignable: 'true' })).trainers
     : []));
 
   const q = search.trim().toLowerCase();

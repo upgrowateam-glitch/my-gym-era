@@ -11,6 +11,7 @@ import { api } from '@/lib/api';
 import { useApi } from '@/lib/useApi';
 import type { TrainerUser } from '@/lib/types';
 import { Button, Notice } from '@/components/ui/UI';
+import { useMasqueradeSwitch } from '@/components/staff/MasqueradeSwitch';
 import {
   AMBER, dashboardStyles, fmt, Grid, Hero, Kpi, KpiRow, Loading, Locked, Muted, Panel, PersonRow, plural, shortDate,
   TWO_COLUMNS_MIN,
@@ -21,6 +22,7 @@ interface TrainerStats { users: number; onboarding: number; unreadMessages: numb
 
 export default function TrainerDashboard() {
   const { user } = useAuth();
+  const { actingAsTrainer, adminLabel, switchToAdmin } = useMasqueradeSwitch();
   const data = useApi(async () => {
     const [stats, list] = await Promise.all([
       api.get<TrainerStats>('/api/trainer/stats'),
@@ -41,7 +43,12 @@ export default function TrainerDashboard() {
         refreshControl={<RefreshControl refreshing={data.loading && !!d} onRefresh={data.reload} tintColor={p.accent} />}>
         <View onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)} style={{ gap: 16 }}>
           <Hero wide={twoCols} hello={`Welcome back, ${first}`} title="Coach your clients"
-            subtitle={d ? `${plural(d.stats.users, 'user')} assigned to you` : ''} />
+            subtitle={d ? `${plural(d.stats.users, 'user')} assigned to you` : ''}>
+            {actingAsTrainer && (
+              <Button p={p} small kind="outline" label={`Switch to ${adminLabel}`} icon="shield-checkmark-outline"
+                onPress={() => void switchToAdmin()} />
+            )}
+          </Hero>
           {data.error && <Notice text={data.error} />}
 
           <KpiRow>

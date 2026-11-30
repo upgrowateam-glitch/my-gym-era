@@ -341,6 +341,38 @@ async function run() {
   check('other trainer\'s "my users" list is empty', (await api('GET', '/api/trainer/users', { token: ot.token })).data?.users?.length === 0);
   check('trainer cannot see other trainers\' accounts → 403', (await api('GET', `/api/users/${otherTrainer.id}`, { token: tom2.token })).status === 403);
 
+  // ── Masquerade: Admin / Super Admin acting as Trainer ──────────────────────
+  console.log('Admin / Super Admin acting as Trainer');
+  check('Admin without "act_as_trainer" cannot open trainer area → 403',
+    (await api('GET', '/api/trainer/users', { token: ba.token })).status === 403);
+  check('Admin without "act_as_trainer" cannot be assigned a user → 400',
+    (await api('PUT', `/api/users/${user.id}/trainer`, { token: sa.token, body: { trainerId: blindAdmin.id } })).data?.code === 'invalid_trainer');
+  // Grant blindAdmin ONLY act_as_trainer (no view_users).
+  await api('PATCH', `/api/users/${blindAdmin.id}`, {
+    token: sa.token, body: { permissions: ['act_as_trainer'] },
+  });
+  const assignable = await api('GET', '/api/admin/trainers?scope=all&assignable=true', { token: sa.token });
+  check('assignable coaches list includes Super Admin and coaching Admin',
+    assignable.data?.trainers?.some((t) => t.uid === sa.id) && assignable.data?.trainers?.some((t) => t.uid === blindAdmin.id),
+    assignable.data?.trainers?.map((t) => [t.role, t.uid]));
+  const assignedToAdmin = await api('PUT', `/api/users/${user.id}/trainer`, { token: sa.token, body: { trainerId: blindAdmin.id } });
+  check('user can be assigned to an Admin with "act_as_trainer"',
+    assignedToAdmin.status === 200 && assignedToAdmin.data.user.trainerId === blindAdmin.id, assignedToAdmin);
+  const adminTrainerList = await api('GET', '/api/trainer/users', { token: ba.token });
+  check('coaching Admin sees their assigned user in /api/trainer/users',
+    adminTrainerList.status === 200 && adminTrainerList.data.users.some((u) => u.uid === user.id), adminTrainerList);
+  check('coaching Admin can open their assigned user even without "view_users"',
+    (await api('GET', `/api/users/${user.id}`, { token: ba.token })).status === 200);
+  // Revoking act_as_trainer unassigns their clients and blocks /api/trainer/users again.
+  await api('PATCH', `/api/users/${blindAdmin.id}`, { token: sa.token, body: { permissions: [] } });
+  const afterRevoke = await api('GET', `/api/users/${user.id}`, { token: sa.token });
+  check('revoking "act_as_trainer" unassigns their clients', afterRevoke.data?.user?.trainerId === null, afterRevoke);
+  check('…and blocks /api/trainer/users again → 403', (await api('GET', '/api/trainer/users', { token: ba.token })).status === 403);
+  // Super Admin always has act_as_trainer.
+  const saAssigned = await api('PUT', `/api/users/${user.id}/trainer`, { token: sa.token, body: { trainerId: sa.id } });
+  check('Super Admin can be assigned a user and see them in /api/trainer/users',
+    saAssigned.status === 200 && (await api('GET', '/api/trainer/users', { token: sa.token })).data?.users?.some((u) => u.uid === user.id));
+
   // ── Own profile ───────────────────────────────────────────────────────────
   console.log('Own profile');
   const prof = await api('PATCH', '/api/users/me', { token: user.token, body: { displayName: 'Uma U.', whatsapp: '+91 98765 43210' } });

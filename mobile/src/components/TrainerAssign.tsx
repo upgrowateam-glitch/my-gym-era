@@ -4,7 +4,7 @@
 
 import { Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import type { TrainerSummary, User } from '@/lib/types';
+import { ROLE_LABELS, type TrainerSummary, type User } from '@/lib/types';
 import { Button, type Palette } from './ui/UI';
 
 export function TrainerAssign({ p, user, trainers, open, busy, onToggle, onAssign }: {
@@ -52,6 +52,7 @@ export function TrainerAssign({ p, user, trainers, open, busy, onToggle, onAssig
                   color={current ? p.accent : p.textSecondary} />
                 <Text style={{ flex: 1, color: p.text, fontWeight: '700' }} numberOfLines={1}>
                   {t.displayName || t.email}
+                  {t.role !== 'trainer' ? ` (${ROLE_LABELS[t.role]})` : ''}
                 </Text>
                 <Text style={{ color: p.textSecondary, fontSize: 12.5 }}>
                   {t.clientCount} {t.clientCount === 1 ? 'user' : 'users'}

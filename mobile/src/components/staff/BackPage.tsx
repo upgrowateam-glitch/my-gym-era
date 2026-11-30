@@ -13,11 +13,11 @@ export function BackPage({ p, title, kicker, children, onRefresh, refreshing, ma
   p: Palette; title?: string; kicker?: string; children: ReactNode; onRefresh?: () => void; refreshing?: boolean;
   maxWidth?: number; fallback?: Href;
 }) {
-  const { user } = useAuth();
+  const { user, masqueradeRole } = useAuth();
   const back = () => {
     if (router.canGoBack()) router.back();
     else if (fallback) router.replace(fallback);
-    else if (user) router.replace(homeRouteFor(user));
+    else if (user) router.replace(homeRouteFor(user, masqueradeRole));
   };
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: p.bg }} edges={['top', 'left', 'right']}>

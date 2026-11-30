@@ -10,12 +10,16 @@
 
 import { Router } from 'express';
 import { query } from '../db.js';
-import { requireAuth, requireRole } from '../middleware/auth.js';
-import { USER_COLUMNS, toPublicUser } from '../users/userModel.js';
+import { requireAuth } from '../middleware/auth.js';
+import { forbidden } from '../errors.js';
+import { USER_COLUMNS, canActAsTrainer, toPublicUser } from '../users/userModel.js';
 import * as v from '../validate.js';
 
 export const trainerRouter = Router();
-trainerRouter.use(requireAuth, requireRole('trainer'));
+trainerRouter.use(requireAuth, (req, _res, next) => {
+  if (!canActAsTrainer(req.user)) throw forbidden();
+  next();
+});
 
 trainerRouter.get('/users', async (req, res) => {
   const archived = req.query.archived === undefined

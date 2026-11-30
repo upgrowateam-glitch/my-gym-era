@@ -4,12 +4,13 @@
 export type Role = 'super_admin' | 'admin' | 'trainer' | 'client';
 
 /** Admin access switches set by the Super Admin. */
-export type Permission = 'invite_trainers' | 'manage_trainers' | 'view_users';
+export type Permission = 'invite_trainers' | 'manage_trainers' | 'view_users' | 'act_as_trainer';
 
 export const PERMISSION_LABELS: Record<Permission, { title: string; detail: string }> = {
   invite_trainers: { title: 'Invite trainers', detail: 'Create and share trainer invitations' },
   manage_trainers: { title: 'Activate / deactivate trainers', detail: 'Switch their trainers on or off' },
   view_users: { title: 'View all users', detail: 'See the user list and user details' },
+  act_as_trainer: { title: 'Act as trainer', detail: 'Coach assigned users and switch to Trainer mode' },
 };
 export const ALL_PERMISSIONS = Object.keys(PERMISSION_LABELS) as Permission[];
 

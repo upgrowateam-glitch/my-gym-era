@@ -12,6 +12,7 @@ import { api } from '@/lib/api';
 import { useApi } from '@/lib/useApi';
 import type { SuperOverview } from '@/lib/types';
 import { Badge, Button, Notice } from '@/components/ui/UI';
+import { useMasqueradeSwitch } from '@/components/staff/MasqueradeSwitch';
 import {
   Bars, dashboardStyles, fmt, Grid, GREEN, Hero, plural, Kpi, KpiRow, LinkList, Loading, Mini, MiniRow, Muted, Panel,
   PersonRow, shortDate, SubHead, TrainerLoadRow, TWO_COLUMNS_MIN, WarnBox,
@@ -24,6 +25,7 @@ const thisMonth = (n?: number) => (n === undefined ? undefined : n ? `+${fmt(n)}
 
 export default function SuperAdminDashboard() {
   const { user } = useAuth();
+  const { switchToTrainer } = useMasqueradeSwitch();
   const overview = useApi(() => api.get<SuperOverview>('/api/admin/overview'));
   const d = overview.data;
   const [width, setWidth] = useState(0);
@@ -39,6 +41,7 @@ export default function SuperAdminDashboard() {
             subtitle={d ? `${plural(d.totals.users, 'user')} · ${plural(d.totals.trainers, 'trainer')} · ${plural(d.totals.admins, 'admin')}` : ''}>
             <Button p={p} small label="Invite Admin" icon="person-add-outline" onPress={() => go('/super-admin/invitations')} />
             <Button p={p} small kind="outline" label="Manage users" icon="people-outline" onPress={() => usersTab('users')} />
+            <Button p={p} small kind="outline" label="Act as Trainer" icon="swap-horizontal-outline" onPress={() => void switchToTrainer()} />
           </Hero>
           {overview.error && <Notice text={overview.error} />}
 

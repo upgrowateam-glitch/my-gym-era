@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import type { TrainerSummary } from '@/lib/types';
+import { ROLE_LABELS, type TrainerSummary } from '@/lib/types';
 import { fitzone as c, font } from '@/theme/colors';
 
 const GOLD = '#C9A66B';
@@ -53,7 +53,10 @@ export function TrainerPicker({ visible, title, subtitle, trainers, excludeId, o
                 style={({ pressed }) => [st.row, pressed && { backgroundColor: 'rgba(201,166,107,0.12)' }]}>
                 <View style={st.avatar}><Ionicons name="barbell-outline" size={17} color={GOLD} /></View>
                 <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={st.name} numberOfLines={1}>{item.displayName || item.email}</Text>
+                  <Text style={st.name} numberOfLines={1}>
+                    {item.displayName || item.email}
+                    {item.role !== 'trainer' ? ` (${ROLE_LABELS[item.role]})` : ''}
+                  </Text>
                   <Text style={st.detail} numberOfLines={1}>{item.email}</Text>
                 </View>
                 <Text style={st.count}>{item.clientCount} {item.clientCount === 1 ? 'user' : 'users'}</Text>

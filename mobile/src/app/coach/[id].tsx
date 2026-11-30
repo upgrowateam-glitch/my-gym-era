@@ -39,7 +39,7 @@ function CoachPage() {
   const data = useApi(async () => {
     const [trainer, all, users, waiting] = await Promise.all([
       api.get<{ user: User }>(`/api/users/${id}`).then((r) => r.user),
-      api.get<{ trainers: TrainerSummary[] }>('/api/admin/trainers', seeUsers ? { scope: 'all', archived: 'any' } : { archived: 'any' })
+      api.get<{ trainers: TrainerSummary[] }>('/api/admin/trainers', seeUsers ? { scope: 'all', assignable: 'true', archived: 'any' } : { archived: 'any' })
         .then((r) => r.trainers),
       seeUsers ? api.get<{ users: User[] }>('/api/users', { role: 'client', trainerId: id }).then((r) => r.users) : Promise.resolve([]),
       seeUsers ? api.get<{ users: User[] }>('/api/users', { role: 'client', unassigned: 'true' }).then((r) => r.users.filter((u) => !u.isArchived))

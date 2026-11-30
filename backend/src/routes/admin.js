@@ -16,7 +16,7 @@ import { USER_COLUMNS, TRAINER_NAME_COLUMN, toPublicUser } from '../users/userMo
 import { SELECT_INVITATION, toInvitation } from './invitations.js';
 import * as v from '../validate.js';
 import { badRequest, forbidden } from '../errors.js';
-import { hasPermission, normaliseWhatsapp } from '../users/userModel.js';
+import { canActAsTrainer, hasPermission, normaliseWhatsapp } from '../users/userModel.js';
 import { getSetting, setSetting } from '../settings.js';
 
 export const adminRouter = Router();
@@ -56,10 +56,16 @@ adminRouter.get('/trainers', async (req, res) => {
   let scope = '';
   // ?scope=all: every trainer in the gym (Admins need "View all users"), used
   // when assigning users to trainers. Otherwise an Admin sees only their own.
+  // ?assignable=true (with scope=all): also include active Super Admins and
+  // Admins with "act_as_trainer" so they can be assigned clients too.
   const all = req.query.scope === 'all';
+  const assignable = all && req.query.assignable === 'true';
   if (all && req.user.role === 'admin' && !hasPermission(req.user, 'view_users')) {
     throw forbidden('Your account does not have access to this.', 'no_permission');
   }
+  const roleFilter = assignable
+    ? `(role = 'trainer' OR role = 'super_admin' OR (role = 'admin' AND 'act_as_trainer' = ANY(permissions)))`
+    : `role = 'trainer'`;
   if (req.user.role === 'admin' && !all) {
     params.push(req.user.id);
     scope = 'AND managed_by = $2';
@@ -69,8 +75,8 @@ adminRouter.get('/trainers', async (req, res) => {
             (SELECT m.display_name FROM users m WHERE m.id = users.managed_by) AS manager_name,
             (SELECT count(*)::int FROM users c
               WHERE c.trainer_id = users.id AND c.role = 'client' AND NOT c.is_archived) AS client_count
-     FROM users WHERE role = 'trainer' AND ($1::boolean IS NULL OR is_archived = $1) ${scope}
-     ORDER BY display_name, email`, params);
+     FROM users WHERE ${roleFilter} AND ($1::boolean IS NULL OR is_archived = $1) ${scope}
+     ORDER BY CASE role WHEN 'trainer' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, display_name, email`, params);
   res.json({
     trainers: rows.map((r) => ({ ...toPublicUser(r), managerName: r.manager_name, clientCount: r.client_count })),
   });
@@ -86,12 +92,12 @@ adminRouter.post('/trainers/:id/move-users', async (req, res) => {
   }
   const fromId = v.string(req.params.id, 'id', { max: 128, allowEmpty: false });
   const toId = req.body?.toTrainerId === null ? null : v.string(req.body?.toTrainerId, 'toTrainerId', { max: 128, allowEmpty: false });
-  const { rows: from } = await query('SELECT role FROM users WHERE id = $1', [fromId]);
-  if (from[0]?.role !== 'trainer') throw badRequest('Trainer not found.', 'invalid_trainer');
+  const { rows: from } = await query('SELECT role, permissions FROM users WHERE id = $1', [fromId]);
+  if (!from[0] || !canActAsTrainer(from[0])) throw badRequest('Trainer not found.', 'invalid_trainer');
   if (toId !== null) {
     if (toId === fromId) throw badRequest('Choose a different trainer.', 'same_trainer');
-    const { rows: to } = await query('SELECT role, is_archived FROM users WHERE id = $1', [toId]);
-    if (to[0]?.role !== 'trainer' || to[0].is_archived) throw badRequest('Choose an active trainer.', 'invalid_trainer');
+    const { rows: to } = await query('SELECT role, is_archived, permissions FROM users WHERE id = $1', [toId]);
+    if (!to[0] || to[0].is_archived || !canActAsTrainer(to[0])) throw badRequest('Choose an active trainer.', 'invalid_trainer');
   }
   const { rowCount } = await query(
     "UPDATE users SET trainer_id = $1 WHERE trainer_id = $2 AND role = 'client'", [toId, fromId]);

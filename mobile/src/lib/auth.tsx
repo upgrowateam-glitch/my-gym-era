@@ -5,14 +5,20 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, ApiError, setAuthToken, setSessionInvalidHandler } from './api';
 import { getItem, removeItem, setItem } from './storage';
-import type { Session, User } from './types';
+import type { Role, Session, User } from './types';
 
 const TOKEN_KEY = 'mge_token';
+const MASQUERADE_KEY = 'mge_masquerade';
+export type MasqueradeRole = 'trainer' | null;
 
 interface AuthState {
   /** true while the saved login is being checked at start-up */
   loading: boolean;
   user: User | null;
+  /** When an Admin / Super Admin switches into Trainer mode ("masquerade"). */
+  masqueradeRole: MasqueradeRole;
+  /** The role the UI currently acts as (user.role unless masquerading as trainer). */
+  effectiveRole: Role | null;
   /** message to show on the login page (e.g. session ended, server unreachable) */
   notice: string | null;
   login(email: string, password: string): Promise<void>;
@@ -24,6 +30,7 @@ interface AuthState {
   /** Re-reads the signed-in user (e.g. after finishing onboarding). */
   refresh(): Promise<void>;
   setUser(user: User): void;
+  setMasqueradeRole(role: MasqueradeRole): Promise<void>;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -31,11 +38,13 @@ const AuthContext = createContext<AuthState | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<User | null>(null);
+  const [masqueradeRole, setMasqState] = useState<MasqueradeRole>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const clearSession = useCallback(async () => {
     setAuthToken(null);
-    await removeItem(TOKEN_KEY);
+    await Promise.all([removeItem(TOKEN_KEY), removeItem(MASQUERADE_KEY)]);
+    setMasqState(null);
     setUser(null);
   }, []);
 
@@ -47,11 +56,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     (async () => {
       try {
-        const saved = await getItem(TOKEN_KEY);
+        const [saved, savedMasq] = await Promise.all([getItem(TOKEN_KEY), getItem(MASQUERADE_KEY)]);
         if (saved) {
           setAuthToken(saved);
           const res = await api.get<{ user: User }>('/api/auth/me');
           setUser(res.user);
+          if (savedMasq === 'trainer' && canSwitchToTrainer(res.user)) {
+            setMasqState('trainer');
+          } else if (savedMasq) {
+            await removeItem(MASQUERADE_KEY);
+          }
         }
       } catch (e) {
         if (e instanceof ApiError && e.status === 0) {
@@ -68,14 +82,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const startSession = useCallback(async (session: Session) => {
     setAuthToken(session.token);
-    await setItem(TOKEN_KEY, session.token);
+    await Promise.all([setItem(TOKEN_KEY, session.token), removeItem(MASQUERADE_KEY)]);
+    setMasqState(null);
     setNotice(null);
     setUser(session.user);
   }, []);
 
+  const setMasqueradeRole = useCallback(async (role: MasqueradeRole) => {
+    if (role === 'trainer') {
+      await setItem(MASQUERADE_KEY, 'trainer');
+      setMasqState('trainer');
+    } else {
+      await removeItem(MASQUERADE_KEY);
+      setMasqState(null);
+    }
+  }, []);
+
+  const activeMasquerade: MasqueradeRole = masqueradeRole === 'trainer' && canSwitchToTrainer(user) ? 'trainer' : null;
+  const effectiveRole: Role | null = user ? (activeMasquerade ?? user.role) : null;
+
   const value = useMemo<AuthState>(() => ({
     loading,
     user,
+    masqueradeRole: activeMasquerade,
+    effectiveRole,
     notice,
     async login(email, password) {
       await startSession(await api.post<Session>('/api/auth/login', { email, password }));
@@ -93,9 +123,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async refresh() {
       const res = await api.get<{ user: User }>('/api/auth/me');
       setUser(res.user);
+      if (!canSwitchToTrainer(res.user)) {
+        await removeItem(MASQUERADE_KEY);
+        setMasqState(null);
+      }
     },
     setUser,
-  }), [loading, user, notice, startSession, clearSession]);
+    setMasqueradeRole,
+  }), [loading, user, activeMasquerade, effectiveRole, notice, startSession, clearSession, setMasqueradeRole]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
@@ -106,9 +141,9 @@ export function useAuth(): AuthState {
   return ctx;
 }
 
-/** The dashboard for each role. */
 /** Where a signed-in person starts. A User who has not finished the fitness profile goes to that form first. */
-export function homeRouteFor(user: User): '/super-admin' | '/admin' | '/trainer' | '/home' | '/profile-setup' {
+export function homeRouteFor(user: User, masqueradeRole: MasqueradeRole = null): '/super-admin' | '/admin' | '/trainer' | '/home' | '/profile-setup' {
+  if (masqueradeRole === 'trainer' && canSwitchToTrainer(user)) return '/trainer';
   switch (user.role) {
     case 'super_admin': return '/super-admin';
     case 'admin': return '/admin';
@@ -122,4 +157,10 @@ export function can(user: User | null, permission: import('./types').Permission)
   if (!user) return false;
   if (user.role === 'super_admin') return true;
   return user.role === 'admin' && user.permissions.includes(permission);
+}
+
+/** true if an Admin / Super Admin can switch into Trainer mode ("masquerade"). */
+export function canSwitchToTrainer(user: User | null): boolean {
+  if (!user) return false;
+  return user.role === 'super_admin' || (user.role === 'admin' && can(user, 'act_as_trainer'));
 }

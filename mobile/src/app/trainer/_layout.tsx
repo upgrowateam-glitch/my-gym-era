@@ -5,12 +5,14 @@ import { useWindowDimensions } from 'react-native';
 import { RequireRole } from '@/components/RequireRole';
 import { tabIcon } from '@/components/TabIcon';
 import { Sidebar, SIDEBAR_MIN_WIDTH } from '@/components/staff/Sidebar';
+import { MasqueradeBanner } from '@/components/staff/MasqueradeSwitch';
 import { TRAINER, tabBarOptions } from '@/theme/palettes';
 
 export default function TrainerLayout() {
   const wide = useWindowDimensions().width >= SIDEBAR_MIN_WIDTH;
   return (
     <RequireRole roles={['trainer']}>
+      {!wide && <MasqueradeBanner p={TRAINER} />}
       <Tabs
         screenOptions={{ ...tabBarOptions(TRAINER), tabBarPosition: wide ? 'left' : 'bottom' }}
         tabBar={wide ? (props) => <Sidebar {...props} p={TRAINER} /> : undefined}
