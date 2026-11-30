@@ -30,7 +30,7 @@ export default function TrainerDashboard() {
       api.get<TrainerStats>('/api/trainer/stats'),
       api.get<{ users: TrainerUser[] }>('/api/trainer/users'),
       progressApi.trainerOverview(),
-      coachFeedbackApi.trainerRecent(),
+      coachFeedbackApi.trainerRecent().catch(() => []),
     ]);
     return { stats, users: list.users, progress, feedback };
   }, `dashboard:trainer:${user?.uid ?? ''}`);
@@ -130,9 +130,9 @@ export default function TrainerDashboard() {
                         right={fb.topic}
                         detail={fb.message} />
                     ))}
-                    <Button p={p} label="Messages & feedback" icon="chatbubbles-outline" onPress={() => router.push('/trainer/messages')} />
                   </>
                 )}
+                <Button p={p} label="Messages & feedback" icon="chatbubbles-outline" onPress={() => router.push('/trainer/messages')} />
               </Panel>
             </View>
           </Grid>

@@ -1,6 +1,6 @@
 // User dashboard.
 
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@/lib/auth';
@@ -112,9 +112,12 @@ export default function UserHome() {
         <Button p={p} small kind="outline" label="View" onPress={() => router.push('/report')} />
       </Card>
 
-      <SectionTitle p={p}>Messages &amp; feedback</SectionTitle>
+      <SectionTitle p={p} right={<Button p={p} small kind="outline" label="Open" onPress={() => router.push('/chat/me')} />}>
+        Messages &amp; feedback
+      </SectionTitle>
       <Card p={p} style={{ gap: 10 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <Pressable onPress={() => router.push('/chat/me')} accessibilityRole="button"
+          style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, opacity: pressed ? 0.75 : 1 })}>
           <Ionicons name="chatbubbles-outline" size={24} color={p.accent} />
           <View style={{ flex: 1 }}>
             <Text style={{ color: p.text, fontSize: 15, fontWeight: '700' }}>Ask doubts &amp; share feedback</Text>
@@ -122,7 +125,8 @@ export default function UserHome() {
               {unread.data ? `${unread.data} unread message${unread.data === 1 ? '' : 's'} from your coach.` : 'Workout doubts, diet doubts & feedback history.'}
             </Text>
           </View>
-        </View>
+          <Ionicons name="chevron-forward" size={18} color={p.textSecondary} />
+        </Pressable>
         <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
           <Button p={p} small label="Open chat" icon="chatbubbles-outline" onPress={() => router.push('/chat/me')} />
           <Button p={p} small kind="outline" label="Feedback history" icon="star-outline"
