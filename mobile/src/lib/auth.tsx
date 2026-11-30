@@ -2,13 +2,15 @@
 // logout actions. Uses the server's /api/auth endpoints; the login token is
 // kept in secure storage so the user stays signed in between visits.
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { api, ApiError, setAuthToken, setSessionInvalidHandler } from './api';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AppState, Platform } from 'react-native';
+import { api, ApiError, setAuthToken, setSessionInvalidHandler, type SessionInvalidReason } from './api';
 import { getItem, removeItem, setItem } from './storage';
 import type { Role, Session, User } from './types';
 
 const TOKEN_KEY = 'mge_token';
 const MASQUERADE_KEY = 'mge_masquerade';
+const SESSION_CHECK_MS = 5000;
 export type MasqueradeRole = 'trainer' | null;
 
 interface AuthState {
@@ -37,30 +39,47 @@ const AuthContext = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUserState] = useState<User | null>(null);
   const [masqueradeRole, setMasqState] = useState<MasqueradeRole>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const sessionEpochRef = useRef(0);
+  const checkingRef = useRef(false);
+  const lastUserJsonRef = useRef<string | null>(null);
+
+  const applyUser = useCallback((next: User | null) => {
+    const serialized = next ? JSON.stringify(next) : null;
+    if (serialized === lastUserJsonRef.current) return;
+    lastUserJsonRef.current = serialized;
+    setUserState(next);
+  }, []);
 
   const clearSession = useCallback(async () => {
+    sessionEpochRef.current += 1;
     setAuthToken(null);
-    await Promise.all([removeItem(TOKEN_KEY), removeItem(MASQUERADE_KEY)]);
+    applyUser(null);
     setMasqState(null);
-    setUser(null);
-  }, []);
+    await Promise.all([removeItem(TOKEN_KEY), removeItem(MASQUERADE_KEY)]);
+  }, [applyUser]);
 
   // Restore the saved login when the app starts.
   useEffect(() => {
-    setSessionInvalidHandler(() => {
-      setNotice('Your session has ended. Please log in again.');
+    setSessionInvalidHandler((reason?: SessionInvalidReason) => {
+      setNotice(
+        reason?.code === 'account_archived'
+          ? (reason.message || 'Your account has been deactivated. Please contact support.')
+          : 'Your session has ended. Please log in again.',
+      );
       void clearSession();
     });
     (async () => {
       try {
         const [saved, savedMasq] = await Promise.all([getItem(TOKEN_KEY), getItem(MASQUERADE_KEY)]);
         if (saved) {
+          const epoch = sessionEpochRef.current;
           setAuthToken(saved);
           const res = await api.get<{ user: User }>('/api/auth/me');
-          setUser(res.user);
+          if (sessionEpochRef.current !== epoch) return;
+          applyUser(res.user);
           if (savedMasq === 'trainer' && canSwitchToTrainer(res.user)) {
             setMasqState('trainer');
           } else if (savedMasq) {
@@ -78,15 +97,68 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     })();
     return () => setSessionInvalidHandler(null);
-  }, [clearSession]);
+  }, [applyUser, clearSession]);
 
   const startSession = useCallback(async (session: Session) => {
+    sessionEpochRef.current += 1;
     setAuthToken(session.token);
     await Promise.all([setItem(TOKEN_KEY, session.token), removeItem(MASQUERADE_KEY)]);
     setMasqState(null);
     setNotice(null);
-    setUser(session.user);
-  }, []);
+    applyUser(session.user);
+  }, [applyUser]);
+
+  const refresh = useCallback(async () => {
+    if (checkingRef.current) return;
+    checkingRef.current = true;
+    const epoch = sessionEpochRef.current;
+    try {
+      const res = await api.get<{ user: User }>('/api/auth/me');
+      if (sessionEpochRef.current !== epoch) return;
+      applyUser(res.user);
+      if (!canSwitchToTrainer(res.user)) {
+        await removeItem(MASQUERADE_KEY);
+        setMasqState(null);
+      }
+    } finally {
+      checkingRef.current = false;
+    }
+  }, [applyUser]);
+
+  // Keep the signed-in session verified in real time so deactivated users / trainers
+  // (and revoked permissions) take effect automatically without waiting for a manual action.
+  const signedIn = !loading && !!user;
+  useEffect(() => {
+    if (!signedIn) return;
+    const verify = () => {
+      if (AppState.currentState !== 'active') return;
+      if (Platform.OS === 'web' && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void refresh().catch(() => {
+        // Ignore transient offline errors; 401/403 is handled by onSessionInvalid.
+      });
+    };
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') verify();
+    });
+    const timer = setInterval(verify, SESSION_CHECK_MS);
+    let removeWebListeners: (() => void) | undefined;
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof document !== 'undefined') {
+      const onVisible = () => {
+        if (document.visibilityState === 'visible') verify();
+      };
+      window.addEventListener('focus', verify);
+      document.addEventListener('visibilitychange', onVisible);
+      removeWebListeners = () => {
+        window.removeEventListener('focus', verify);
+        document.removeEventListener('visibilitychange', onVisible);
+      };
+    }
+    return () => {
+      sub.remove();
+      clearInterval(timer);
+      removeWebListeners?.();
+    };
+  }, [signedIn, refresh]);
 
   const setMasqueradeRole = useCallback(async (role: MasqueradeRole) => {
     if (role === 'trainer') {
@@ -120,17 +192,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setNotice(null);
       await clearSession();
     },
-    async refresh() {
-      const res = await api.get<{ user: User }>('/api/auth/me');
-      setUser(res.user);
-      if (!canSwitchToTrainer(res.user)) {
-        await removeItem(MASQUERADE_KEY);
-        setMasqState(null);
-      }
-    },
-    setUser,
+    refresh,
+    setUser: applyUser,
     setMasqueradeRole,
-  }), [loading, user, activeMasquerade, effectiveRole, notice, startSession, clearSession, setMasqueradeRole]);
+  }), [loading, user, activeMasquerade, effectiveRole, notice, startSession, clearSession, refresh, applyUser, setMasqueradeRole]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

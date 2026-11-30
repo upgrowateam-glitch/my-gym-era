@@ -58,8 +58,10 @@ export class ApiError extends Error {
   }
 }
 
+export type SessionInvalidReason = { code?: string; message?: string };
+
 let token: string | null = null;
-let onSessionInvalid: (() => void) | null = null;
+let onSessionInvalid: ((reason?: SessionInvalidReason) => void) | null = null;
 
 export function setAuthToken(value: string | null) {
   token = value;
@@ -71,7 +73,7 @@ export function authHeader(): Record<string, string> {
 }
 
 /** Called when the server says the login is no longer valid (expired / archived). */
-export function setSessionInvalidHandler(handler: (() => void) | null) {
+export function setSessionInvalidHandler(handler: ((reason?: SessionInvalidReason) => void) | null) {
   onSessionInvalid = handler;
 }
 
@@ -119,7 +121,7 @@ async function request<T>(method: string, path: string, body?: unknown, query?: 
     const message: string = data?.error ?? `Request failed (${res.status}).`;
     const sessionProblem =
       (res.status === 401 && (code === 'invalid_token' || code === 'unauthorized')) || code === 'account_archived';
-    if (sessionProblem && token && !path.startsWith('/api/auth/login')) onSessionInvalid?.();
+    if (sessionProblem && token && !path.startsWith('/api/auth/login')) onSessionInvalid?.({ code, message });
     throw new ApiError(res.status, message, code, data?.details ?? undefined);
   }
   return data as T;

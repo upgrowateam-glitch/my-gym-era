@@ -25,8 +25,9 @@
 
 import { Router } from 'express';
 import { query, withTransaction } from '../db.js';
-import { requireAuth, requireRole } from '../middleware/auth.js';
+import { ARCHIVED_MESSAGE, requireAuth, requireRole } from '../middleware/auth.js';
 import { userAccess, selfOrAdmin } from '../middleware/access.js';
+import { disconnectUser } from '../realtime.js';
 import {
   USER_COLUMNS, TRAINER_NAME_COLUMN, PERMISSIONS, toPublicUser, loadTestClients,
   canActAsTrainer, hasPermission, isAdminRole, normaliseWhatsapp,
@@ -185,6 +186,9 @@ userRouter.patch('/', selfOrAdmin, async (req, res) => {
     return u;
   });
   res.json({ user: toPublicUser(user, await loadTestClients(user.id)) });
+  if (user.is_archived) {
+    disconnectUser(user.id, 'account:deactivated', { message: ARCHIVED_MESSAGE });
+  }
 });
 
 // Deletes the account and (through ON DELETE CASCADE) its profile, plans,
@@ -199,6 +203,7 @@ userRouter.delete('/', selfOrAdmin, async (req, res) => {
     if (rows[0].n <= 1) throw conflict('The last Super Admin cannot be deleted.', 'last_super_admin');
   }
   await query('DELETE FROM users WHERE id = $1', [req.targetUser.id]);
+  disconnectUser(req.targetUser.id, 'account:deactivated', { message: 'Your session has ended. Please log in again.' });
   res.json({ ok: true });
 });
 

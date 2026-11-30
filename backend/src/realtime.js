@@ -36,12 +36,24 @@ export function attachRealtime(httpServer) {
 
   io.on('connection', (socket) => {
     const user = socket.data.user;
+    socket.join(`user:${user.id}`);
     if (user.role === 'admin' || user.role === 'super_admin') socket.join('admins');
     else if (user.role === 'trainer') socket.join(`trainer:${user.id}`);
     else socket.join(`chat:${user.id}`);
   });
 
   return io;
+}
+
+/**
+ * Emits an event to all live sockets of a user and disconnects them immediately
+ * (used when an account is deactivated or deleted).
+ */
+export function disconnectUser(userId, event = 'account:deactivated', payload = {}) {
+  if (!io || !userId) return;
+  const room = `user:${userId}`;
+  io.to(room).emit(event, payload);
+  io.in(room).disconnectSockets(true);
 }
 
 /**

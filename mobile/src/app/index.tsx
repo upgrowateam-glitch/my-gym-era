@@ -23,7 +23,7 @@ const LOGO_BG = '#202020';
 let splashPlayed = false; // per app start (module memory resets when the app restarts)
 
 export default function Index() {
-  const { loading, user } = useAuth();
+  const { loading, user, masqueradeRole, notice } = useAuth();
   const [playing] = useState(!splashPlayed); // decided once, when the screen first appears
   const [timeUp, setTimeUp] = useState(!playing);
 
@@ -34,7 +34,7 @@ export default function Index() {
   }, [playing]);
 
   if (timeUp && !loading) {
-    return <Redirect href={user ? homeRouteFor(user) : '/welcome'} />;
+    return <Redirect href={user ? homeRouteFor(user, masqueradeRole) : notice ? '/login' : '/welcome'} />;
   }
   return playing ? <Splash /> : <LoadingScreen color={GOLD.main} background={c.bg} />;
 }

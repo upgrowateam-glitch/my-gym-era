@@ -171,6 +171,27 @@ async function run() {
 
   check('missing file URL → 404', (await fetch(`${base}/uploads/chat_images/nope.png`)).status === 404);
   check('temp folder is never served', (await fetch(`${base}/uploads/.tmp/anything`)).status === 404);
+
+  // ── Deactivation ends live sessions ───────────────────────────────────────
+  console.log('Account deactivation');
+  const trainerUser = await createTestUser(TAG, 'trainer', { managedBy: admin.id });
+  const trainerLogin = await api('POST', '/api/auth/login', { body: { email: trainerUser.email, password: TEST_PASSWORD } });
+  const sockTrainer = await openSocket(trainerLogin.data.token);
+
+  await api('PATCH', `/api/users/${clientB.id}`, { token: admin.token, body: { isArchived: true } });
+  await api('PATCH', `/api/users/${trainerLogin.data.user.uid}`, { token: admin.token, body: { isArchived: true } });
+  await wait(80);
+
+  check('deactivated user socket notified and disconnected',
+    sockB.events.some((e) => e.event === 'account:deactivated') && !sockB.connected, sockB.events);
+  check('deactivated trainer socket notified and disconnected',
+    sockTrainer.events.some((e) => e.event === 'account:deactivated') && !sockTrainer.connected, sockTrainer.events);
+  const clientMe = await api('GET', '/api/auth/me', { token: clientB.token });
+  const trainerMe = await api('GET', '/api/auth/me', { token: trainerLogin.data.token });
+  check('deactivated user /me → 403 account_archived',
+    clientMe.status === 403 && clientMe.data?.code === 'account_archived', clientMe);
+  check('deactivated trainer /me → 403 account_archived',
+    trainerMe.status === 403 && trainerMe.data?.code === 'account_archived', trainerMe);
 }
 
 const server = http.createServer(createApp());
