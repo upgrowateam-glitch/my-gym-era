@@ -6,7 +6,7 @@
 // before using the app (they can only log out); afterwards it is their
 // profile page, where they can review and edit every answer.
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import {
   ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance,
 } from 'react-native';
@@ -18,10 +18,10 @@ import { ApiError } from '@/lib/api';
 import { useFitZoneFonts } from '@/lib/fonts';
 import {
   ACTIVITY_LEVELS, BMI_INFO, DIET_TYPES, EATING_OUT, EXPERIENCE, GENDERS, GOALS, PAST_TRAINING, SLEEP_QUALITY, SMOKING,
-  TRAINING_DURATION,
-  WORK_TYPES, WORKOUT_TIMES, ageFrom, bmiFor, completeFitness, getFitness, labelOf, pastTrainingText, saveSection, sleepHoursFor,
+  TRAINING_DURATION, WORK_TYPES, WORKOUT_TIMES, ageFrom, bmiFor, cmToIn, completeFitness, formatFeetInches, formatStonePounds,
+  getFitness, inToCm, kgToSt, labelOf, pastTrainingText, saveSection, sleepHoursFor, stToKg,
   type ActivityLevel, type DietType, type PastTraining, type TrainingDuration, type EatingOut, type Experience, type FitnessProfile, type Gender, type Goal,
-  type Section, type SleepQuality, type Smoking, type WorkoutTime, type WorkType,
+  type HeightUnit, type Section, type SleepQuality, type Smoking, type WeightUnit, type WorkoutTime, type WorkType,
 } from '@/lib/fitness';
 import { RequireRole } from '@/components/RequireRole';
 import { FZPhoneInput } from '@/components/PhoneInput';
@@ -39,7 +39,7 @@ const SECTION_ORDER: Section[] = ['personal', 'body', 'health', 'goals', 'routin
 
 interface Form {
   displayName: string; gender: Gender | null; day: string; month: string; year: string; whatsapp: string;
-  height: string; weight: string; target: string;
+  height: string; heightUnit: HeightUnit; weight: string; target: string; weightUnit: WeightUnit;
   injuries: string; medical: string; smoking: Smoking | null;
   mainGoal: Goal | null; extraGoals: Goal[]; experience: Experience | null;
   pastTraining: PastTraining[]; duration: TrainingDuration | null; expNotes: string;
@@ -55,7 +55,8 @@ function formFrom(f: FitnessProfile | null, name: string, whatsapp: string | nul
   const [y = '', m = '', d = ''] = f?.personal?.dateOfBirth?.split('-') ?? [];
   return {
     displayName: name, gender: f?.personal?.gender ?? null, day: d, month: m, year: y, whatsapp: whatsapp ?? '',
-    height: numText(f?.body?.heightCm), weight: numText(f?.body?.weightKg), target: numText(f?.body?.targetWeightKg),
+    height: numText(f?.body?.heightCm), heightUnit: 'cm',
+    weight: numText(f?.body?.weightKg), target: numText(f?.body?.targetWeightKg), weightUnit: 'kg',
     injuries: f?.health?.injuries ?? '', medical: f?.health?.medicalConditions ?? '', smoking: f?.health?.smoking ?? null,
     mainGoal: f?.goals?.mainGoal ?? null, extraGoals: f?.goals?.extraGoals ?? [], experience: f?.goals?.experience ?? null,
     pastTraining: f?.goals?.pastTraining ?? [], duration: f?.goals?.trainingDuration ?? null,
@@ -84,10 +85,25 @@ function prepare(step: Section, f: Form): [string | null, object] {
       return [null, { displayName: f.displayName.trim(), gender: f.gender, dateOfBirth: dob, whatsapp: f.whatsapp.trim() }];
     }
     case 'body': {
-      const h = num(f.height), w = num(f.weight), t = f.target.trim() ? num(f.target) : null;
-      if (!(h >= 100 && h <= 250)) return ['Please enter your height in cm (between 100 and 250).', {}];
-      if (!(w >= 25 && w <= 300)) return ['Please enter your weight in kg (between 25 and 300).', {}];
-      if (t !== null && !(t >= 25 && t <= 300)) return ['Target weight must be between 25 and 300 kg, or leave it empty.', {}];
+      const hRaw = num(f.height), wRaw = num(f.weight), tRaw = f.target.trim() ? num(f.target) : null;
+      const h = f.heightUnit === 'in' ? inToCm(hRaw) : Math.round(hRaw * 10) / 10;
+      const w = f.weightUnit === 'st' ? stToKg(wRaw) : Math.round(wRaw * 10) / 10;
+      const t = tRaw === null ? null : f.weightUnit === 'st' ? stToKg(tRaw) : Math.round(tRaw * 10) / 10;
+      if (!(h >= 100 && h <= 250)) {
+        return [f.heightUnit === 'in'
+          ? 'Please enter your height in inches (between 39.4 and 98.4 in).'
+          : 'Please enter your height in cm (between 100 and 250).', {}];
+      }
+      if (!(w >= 25 && w <= 300)) {
+        return [f.weightUnit === 'st'
+          ? 'Please enter your weight in stone (between 3.9 and 47.2 st).'
+          : 'Please enter your weight in kg (between 25 and 300).', {}];
+      }
+      if (t !== null && !(t >= 25 && t <= 300)) {
+        return [f.weightUnit === 'st'
+          ? 'Target weight must be between 3.9 and 47.2 st, or leave it empty.'
+          : 'Target weight must be between 25 and 300 kg, or leave it empty.', {}];
+      }
       return [null, { heightCm: h, weightKg: w, targetWeightKg: t }];
     }
     case 'health':
@@ -300,8 +316,8 @@ function ProfileSetup() {
               <FZPhoneInput value={form.whatsapp} onChangeText={(t) => set('whatsapp', t)} />
             </StepBody>
           )}
-          {step === 'body' && <BodyStep form={form} set={set} />}
-          {step === 'bmi' && <BmiStep fitness={fitness} />}
+          {step === 'body' && <BodyStep form={form} set={set} setForm={setForm} />}
+          {step === 'bmi' && <BmiStep fitness={fitness} heightUnit={form.heightUnit} weightUnit={form.weightUnit} />}
           {step === 'health' && (
             <StepBody title="Your" highlight="health" subtitle="This helps your trainer keep your training safe. Only you, your trainer and the gym admins can see it.">
               <Label hint="Optional — e.g. knee pain, back injury, recent surgery.">Injuries or pain</Label>
@@ -387,7 +403,7 @@ function ProfileSetup() {
               <Pills options={SLEEP_QUALITY} value={form.quality} onChange={(v) => set('quality', v)} />
             </StepBody>
           )}
-          {step === 'review' && <ReviewStep fitness={fitness} onEdit={edit} />}
+          {step === 'review' && <ReviewStep fitness={fitness} heightUnit={form.heightUnit} weightUnit={form.weightUnit} onEdit={edit} />}
           {step === 'done' && <DoneStep />}
 
         </ScrollView>
@@ -460,19 +476,103 @@ function WelcomeStep() {
   );
 }
 
-function BodyStep({ form, set }: { form: Form; set: <K extends keyof Form>(k: K, v: Form[K]) => void }) {
-  const preview = bmiFor(num(form.height), num(form.weight));
+function UnitSwitch<T extends string>({ options, value, onChange }: {
+  options: { value: T; label: string }[]; value: T; onChange: (v: T) => void;
+}) {
+  return (
+    <View style={st.unitWrap}>
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <Pressable key={o.value} onPress={() => onChange(o.value)} accessibilityRole="radio" accessibilityState={{ checked: on }}
+            style={[st.unitBtn, on && st.unitBtnOn]}>
+            <Text style={[st.unitText, on && st.unitTextOn]}>{o.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+function BodyStep({ form, set, setForm }: {
+  form: Form;
+  set: <K extends keyof Form>(k: K, v: Form[K]) => void;
+  setForm: Dispatch<SetStateAction<Form | null>>;
+}) {
+  const hRaw = num(form.height);
+  const wRaw = num(form.weight);
+  const tRaw = form.target.trim() ? num(form.target) : NaN;
+  const hCm = Number.isFinite(hRaw) && hRaw > 0 ? (form.heightUnit === 'in' ? inToCm(hRaw) : hRaw) : NaN;
+  const wKg = Number.isFinite(wRaw) && wRaw > 0 ? (form.weightUnit === 'st' ? stToKg(wRaw) : wRaw) : NaN;
+  const preview = bmiFor(hCm, wKg);
+
+  function switchHeightUnit(next: HeightUnit) {
+    if (next === form.heightUnit) return;
+    setForm((cur) => {
+      if (!cur) return cur;
+      const v = num(cur.height);
+      const converted = Number.isFinite(v) && v > 0
+        ? String(next === 'in' ? cmToIn(v) : inToCm(v))
+        : cur.height;
+      return { ...cur, heightUnit: next, height: converted };
+    });
+  }
+
+  function switchWeightUnit(next: WeightUnit) {
+    if (next === form.weightUnit) return;
+    setForm((cur) => {
+      if (!cur) return cur;
+      const convert = (raw: string) => {
+        const v = num(raw);
+        return raw.trim() && Number.isFinite(v) && v > 0
+          ? String(next === 'st' ? kgToSt(v) : stToKg(v))
+          : raw;
+      };
+      return { ...cur, weightUnit: next, weight: convert(cur.weight), target: convert(cur.target) };
+    });
+  }
+
+  const heightHint = Number.isFinite(hCm) && hCm > 0
+    ? (form.heightUnit === 'cm'
+      ? `= ${cmToIn(hCm)} in (${formatFeetInches(cmToIn(hCm))})`
+      : `= ${Math.round(hCm * 10) / 10} cm (${formatFeetInches(hRaw)})`)
+    : null;
+
+  const weightHint = (rawVal: number) => {
+    if (!Number.isFinite(rawVal) || rawVal <= 0) return null;
+    return form.weightUnit === 'kg'
+      ? `= ${kgToSt(rawVal)} st (${formatStonePounds(kgToSt(rawVal))})`
+      : `= ${stToKg(rawVal)} kg (${formatStonePounds(rawVal)})`;
+  };
+
   return (
     <StepBody title="Height &" highlight="weight" subtitle="Used to calculate your BMI.">
-      <Label>Height</Label>
-      <FZInput icon="resize-outline" placeholder="e.g. 170" keyboardType="decimal-pad" suffix="cm" maxLength={5}
+      <View style={st.labelRow}>
+        <Label>Height</Label>
+        <UnitSwitch value={form.heightUnit} onChange={switchHeightUnit}
+          options={[{ value: 'cm', label: 'cm' }, { value: 'in', label: 'inches' }]} />
+      </View>
+      <FZInput icon="resize-outline" placeholder={form.heightUnit === 'cm' ? 'e.g. 170' : 'e.g. 67'}
+        keyboardType="decimal-pad" suffix={form.heightUnit} maxLength={6}
         value={form.height} onChangeText={(t) => set('height', t.replace(/[^\d.,]/g, ''))} />
-      <Label>Current weight</Label>
-      <FZInput icon="scale-outline" placeholder="e.g. 68" keyboardType="decimal-pad" suffix="kg" maxLength={5}
+      {heightHint && <Text style={st.convHint}>{heightHint}</Text>}
+
+      <View style={st.labelRow}>
+        <Label>Current weight</Label>
+        <UnitSwitch value={form.weightUnit} onChange={switchWeightUnit}
+          options={[{ value: 'kg', label: 'kg' }, { value: 'st', label: 'stone' }]} />
+      </View>
+      <FZInput icon="scale-outline" placeholder={form.weightUnit === 'kg' ? 'e.g. 68' : 'e.g. 10.7'}
+        keyboardType="decimal-pad" suffix={form.weightUnit} maxLength={6}
         value={form.weight} onChangeText={(t) => set('weight', t.replace(/[^\d.,]/g, ''))} />
+      {weightHint(wRaw) && <Text style={st.convHint}>{weightHint(wRaw)}</Text>}
+
       <Label hint="Optional — the weight you would like to reach.">Target weight</Label>
-      <FZInput icon="flag-outline" placeholder="e.g. 62" keyboardType="decimal-pad" suffix="kg" maxLength={5}
+      <FZInput icon="flag-outline" placeholder={form.weightUnit === 'kg' ? 'e.g. 62' : 'e.g. 9.8'}
+        keyboardType="decimal-pad" suffix={form.weightUnit} maxLength={6}
         value={form.target} onChangeText={(t) => set('target', t.replace(/[^\d.,]/g, ''))} />
+      {weightHint(tRaw) && <Text style={st.convHint}>{weightHint(tRaw)}</Text>}
+
       {preview && (
         <View style={st.sleepSum}>
           <Ionicons name="analytics-outline" size={20} color={BMI_INFO[preview.category].color} />
@@ -494,7 +594,9 @@ const SEGMENTS: { to: number; color: string }[] = [
   { to: SCALE_MAX, color: BMI_INFO.obese.color },
 ];
 
-function BmiStep({ fitness }: { fitness: FitnessProfile }) {
+function BmiStep({ fitness, heightUnit, weightUnit }: {
+  fitness: FitnessProfile; heightUnit: HeightUnit; weightUnit: WeightUnit;
+}) {
   const bmi = fitness.bmi;
   const body = fitness.body;
   if (!bmi || !body) return <Message text="Please enter your height and weight first." />;
@@ -503,6 +605,12 @@ function BmiStep({ fitness }: { fitness: FitnessProfile }) {
   const m2 = (body.heightCm / 100) ** 2;
   const low = Math.round(18.5 * m2);
   const high = Math.round(24.9 * m2);
+  const heightDisplay = heightUnit === 'in' ? `${cmToIn(body.heightCm)} in (${body.heightCm} cm)` : `${body.heightCm} cm`;
+  const weightDisplay = weightUnit === 'st' ? `${kgToSt(body.weightKg)} st (${body.weightKg} kg)` : `${body.weightKg} kg`;
+  const rangeDisplay = weightUnit === 'st' ? `${kgToSt(low)} – ${kgToSt(high)} st (${low} – ${high} kg)` : `${low} – ${high} kg`;
+  const targetDisplay = body.targetWeightKg
+    ? (weightUnit === 'st' ? `${kgToSt(body.targetWeightKg)} st (${body.targetWeightKg} kg)` : `${body.targetWeightKg} kg`)
+    : null;
 
   return (
     <StepBody title="Your" highlight="BMI" subtitle="Body Mass Index = weight (kg) ÷ height (m)².">
@@ -512,7 +620,7 @@ function BmiStep({ fitness }: { fitness: FitnessProfile }) {
         <View style={[st.bmiBadge, { borderColor: info.color + '88', backgroundColor: info.color + '1F' }]}>
           <Text style={[st.bmiBadgeText, { color: info.color }]}>{info.label}</Text>
         </View>
-        <Text style={st.bmiFrom}>{body.heightCm} cm · {body.weightKg} kg</Text>
+        <Text style={st.bmiFrom}>{heightDisplay} · {weightDisplay}</Text>
 
         <View style={{ width: '100%', marginTop: 18 }}>
           <View style={st.scale}>
@@ -543,8 +651,8 @@ function BmiStep({ fitness }: { fitness: FitnessProfile }) {
 
       <Text style={st.subtitle}>{info.note}</Text>
       <Text style={st.subtitle}>
-        A healthy weight for your height is about <Text style={{ color: c.text, fontFamily: font.semibold }}>{low} – {high} kg</Text>.
-        {body.targetWeightKg ? ` Your target: ${body.targetWeightKg} kg.` : ''}
+        A healthy weight for your height is about <Text style={{ color: c.text, fontFamily: font.semibold }}>{rangeDisplay}</Text>.
+        {targetDisplay ? ` Your target: ${targetDisplay}.` : ''}
       </Text>
       <Text style={st.note}>
         BMI is only a rough guide: it does not tell muscle from fat, so muscular people can show a higher BMI. Your trainer looks at the full picture.
@@ -553,14 +661,16 @@ function BmiStep({ fitness }: { fitness: FitnessProfile }) {
   );
 }
 
-function ReviewStep({ fitness: f, onEdit }: { fitness: FitnessProfile; onEdit: (s: Step) => void }) {
+function ReviewStep({ fitness: f, heightUnit, weightUnit, onEdit }: {
+  fitness: FitnessProfile; heightUnit: HeightUnit; weightUnit: WeightUnit; onEdit: (s: Step) => void;
+}) {
   const rows: { step: Step; title: string; icon: keyof typeof Ionicons.glyphMap; lines: string[] }[] = [
     { step: 'personal', title: 'About you', icon: 'person-outline', lines: f.personal ? [
       f.personal.displayName, `${labelOf(GENDERS, f.personal.gender)} · ${f.age ?? '—'} years`,
       f.personal.whatsapp ? `WhatsApp ${f.personal.whatsapp}` : 'No phone number',
     ] : [] },
     { step: 'body', title: 'Height, weight & BMI', icon: 'resize-outline', lines: f.body ? [
-      `${f.body.heightCm} cm · ${f.body.weightKg} kg${f.body.targetWeightKg ? ` → target ${f.body.targetWeightKg} kg` : ''}`,
+      `${heightUnit === 'in' ? `${cmToIn(f.body.heightCm)} in (${f.body.heightCm} cm)` : `${f.body.heightCm} cm`} · ${weightUnit === 'st' ? `${kgToSt(f.body.weightKg)} st (${f.body.weightKg} kg)` : `${f.body.weightKg} kg`}${f.body.targetWeightKg ? ` → target ${weightUnit === 'st' ? `${kgToSt(f.body.targetWeightKg)} st (${f.body.targetWeightKg} kg)` : `${f.body.targetWeightKg} kg`}` : ''}`,
       f.bmi ? `BMI ${f.bmi.value.toFixed(1)} · ${BMI_INFO[f.bmi.category].label}` : '',
     ] : [] },
     { step: 'health', title: 'Health', icon: 'medkit-outline', lines: f.health ? [
@@ -678,4 +788,14 @@ const st = StyleSheet.create({
   reviewTitle: { color: c.text, fontFamily: font.semibold, fontSize: 15, flex: 1 },
   editLink: { color: c.mint, fontFamily: font.bold, fontSize: 14 },
   reviewLine: { color: c.textSecondary, fontFamily: font.regular, fontSize: 13.5, lineHeight: 19 },
+  labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  unitWrap: {
+    flexDirection: 'row', borderRadius: 999, borderWidth: 1, borderColor: c.border,
+    backgroundColor: 'rgba(17,21,24,0.9)', overflow: 'hidden',
+  },
+  unitBtn: { paddingHorizontal: 12, paddingVertical: 5 },
+  unitBtnOn: { backgroundColor: c.mint },
+  unitText: { color: c.textSecondary, fontFamily: font.semibold, fontSize: 12.5 },
+  unitTextOn: { color: c.onMint, fontFamily: font.bold },
+  convHint: { color: c.mint, fontFamily: font.medium, fontSize: 12.5, marginTop: -6, marginLeft: 4 },
 });

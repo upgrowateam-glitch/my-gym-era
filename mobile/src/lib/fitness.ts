@@ -19,6 +19,29 @@ export type DietType = 'vegetarian' | 'non_vegetarian' | 'eggetarian' | 'vegan' 
 export type EatingOut = 'rarely' | 'weekly' | 'few_times_week' | 'daily';
 export type SleepQuality = 'poor' | 'fair' | 'good' | 'great';
 export type BmiCategory = 'underweight' | 'normal' | 'overweight' | 'obese';
+export type HeightUnit = 'cm' | 'in';
+export type WeightUnit = 'kg' | 'st';
+
+export const CM_PER_INCH = 2.54;
+export const KG_PER_STONE = 6.35029318;
+
+const round1 = (n: number) => Math.round(n * 10) / 10;
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+export const cmToIn = (cm: number) => round1(cm / CM_PER_INCH);
+export const inToCm = (inches: number) => round1(inches * CM_PER_INCH);
+export const kgToSt = (kg: number) => round2(kg / KG_PER_STONE);
+export const stToKg = (stone: number) => round1(stone * KG_PER_STONE);
+
+export function formatFeetInches(inches: number): string {
+  const total = Math.round(inches);
+  return `${Math.floor(total / 12)} ft ${total % 12} in`;
+}
+
+export function formatStonePounds(stone: number): string {
+  const totalLb = Math.round(stone * 14);
+  return `${Math.floor(totalLb / 14)} st ${totalLb % 14} lb`;
+}
 
 export interface FitnessProfile {
   personal: { displayName: string; gender: Gender; dateOfBirth: string; whatsapp: string | null } | null;
