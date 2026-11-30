@@ -140,8 +140,15 @@ function SendForm({ users, videos, userId: initialUser, videoId }: { users: User
     return <Empty p={p} icon="film-outline" text="The video library is empty. An admin needs to add videos first." />;
   }
 
+  const sendLabel = chosenUser ? `Send to ${chosenUser.displayName?.split(' ')[0] || 'user'}` : 'Send workout';
+
   return (
     <View style={{ gap: 16 }}>
+      <View style={{ gap: 10 }}>
+        <Button p={p} label={sendLabel} icon="paper-plane-outline" loading={sending} onPress={send} />
+        {error && <Notice text={error} />}
+      </View>
+
       {/* 1. Who */}
       <Card p={p} style={{ gap: 12 }}>
         <Step n={1} text="Send to" />
@@ -223,8 +230,7 @@ function SendForm({ users, videos, userId: initialUser, videoId }: { users: User
       </Card>
 
       {error && <Notice text={error} />}
-      <Button p={p} label={chosenUser ? `Send to ${chosenUser.displayName?.split(' ')[0] || 'user'}` : 'Send workout'}
-        icon="paper-plane-outline" loading={sending} onPress={send} />
+      <Button p={p} label={sendLabel} icon="paper-plane-outline" loading={sending} onPress={send} />
     </View>
   );
 }
