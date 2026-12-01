@@ -174,13 +174,14 @@ function BuilderForm({ user, foods, current, fitness, onChangeUser }: {
         const kcal = mine.reduce((n, l) => n + l.food.calories * l.servings, 0);
         return (
           <Card key={meal.value} p={p} style={{ gap: 10 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <Ionicons name={meal.icon} size={20} color={p.accent} />
-              <View style={{ flex: 1 }}>
-                <Text style={{ color: p.text, fontSize: 16.5, fontWeight: '800' }}>{meal.label}</Text>
+              <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 150 }}>
+                <Text style={{ color: p.text, fontSize: 16.5, fontWeight: '800' }}>
+                  {meal.label}{mine.length > 0 ? <Text style={{ color: p.textSecondary, fontSize: 13, fontWeight: '400' }}>  · {Math.round(kcal)} kcal</Text> : null}
+                </Text>
                 <TimeStepper value={mealTimes[meal.value]} onChange={(t) => setMealTimes((cur) => ({ ...cur, [meal.value]: t }))} />
               </View>
-              {mine.length > 0 && <Text style={{ color: p.textSecondary, fontSize: 13 }}>{Math.round(kcal)} kcal</Text>}
               <Button p={p} small label="Add food" icon="add" onPress={() => setPicking(meal.value)} />
             </View>
             {mine.length === 0 && <Text style={{ color: p.textSecondary, fontSize: 13 }}>Nothing yet.</Text>}

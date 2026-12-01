@@ -49,11 +49,11 @@ export default function SuperAdminDashboard() {
           {overview.error && <Notice text={overview.error} />}
 
           <KpiRow>
-            <Kpi icon="shield-checkmark-outline" label="Admins" value={d?.totals.admins} onPress={() => usersTab('admins')}
+            <Kpi minWidth={140} icon="shield-checkmark-outline" label="Admins" value={d?.totals.admins} onPress={() => usersTab('admins')}
               note={thisMonth(d?.totals.newThisMonth.admins)} noteColor={d?.totals.newThisMonth.admins ? GREEN : undefined} />
-            <Kpi icon="barbell-outline" label="Trainers" value={d?.totals.trainers} onPress={() => usersTab('trainers')}
+            <Kpi minWidth={140} icon="barbell-outline" label="Trainers" value={d?.totals.trainers} onPress={() => usersTab('trainers')}
               note={thisMonth(d?.totals.newThisMonth.trainers)} noteColor={d?.totals.newThisMonth.trainers ? GREEN : undefined} />
-            <Kpi icon="people-outline" label="Users" value={d?.totals.users} onPress={() => usersTab('users')}
+            <Kpi minWidth={140} icon="people-outline" label="Users" value={d?.totals.users} onPress={() => usersTab('users')}
               note={thisMonth(d?.totals.newThisMonth.users)} noteColor={d?.totals.newThisMonth.users ? GREEN : undefined} />
           </KpiRow>
 

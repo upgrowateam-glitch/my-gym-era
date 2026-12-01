@@ -100,7 +100,7 @@ export function FoodsScreen({ p, canEdit, canSend }: { p: Palette; canEdit: bool
       )}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
         {visible.map((f) => (
-          <View key={f.id} style={{ flexGrow: 1, flexBasis: 340, maxWidth: 620 }}>
+          <View key={f.id} style={{ flexGrow: 1, flexShrink: 1, flexBasis: 300, minWidth: 0, maxWidth: 620 }}>
             <FoodRow p={p} food={f} onPress={canEdit ? () => router.push({ pathname: '/food-form', params: { id: f.id } }) : undefined} />
           </View>
         ))}

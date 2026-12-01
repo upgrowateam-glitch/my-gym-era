@@ -143,7 +143,7 @@ const st = StyleSheet.create({
   countryBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, alignSelf: 'stretch', borderRightWidth: 1 },
   flag: { fontSize: 20 },
   dial: { fontSize: 15.5, fontWeight: '600' },
-  input: { flex: 1, fontSize: 15.5, paddingVertical: 12, paddingHorizontal: 12, outlineStyle: 'none' } as never,
+  input: { flex: 1, minWidth: 0, width: 0, fontSize: 15.5, paddingVertical: 12, paddingHorizontal: 12, outlineStyle: 'none' } as never,
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', alignItems: 'center', justifyContent: 'center', padding: 20 },
   sheet: {
     width: '100%', maxWidth: 440, maxHeight: '80%', borderRadius: 24, borderWidth: 1, borderColor: 'rgba(201,166,107,0.35)',

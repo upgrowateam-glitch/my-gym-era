@@ -85,20 +85,20 @@ export interface ExerciseInput extends ExerciseDetails { videoId: string; note: 
 
 /** "45 s" / "1 min" / "1 min 30 s" */
 export function secondsText(s: number) {
-  if (s < 60) return `${s} s`;
+  if (s < 60) return `${s}\u00A0s`;
   const m = Math.floor(s / 60);
   const r = s % 60;
-  return r ? `${m} min ${r} s` : `${m} min`;
+  return r ? `${m}\u00A0min ${r}\u00A0s` : `${m}\u00A0min`;
 }
 
 /** "3 sets × 12 reps · rest 60 s" (empty if nothing was set). */
 export function exerciseText(x: Partial<ExerciseDetails>): string {
   const parts: string[] = [];
-  const what = x.reps ? `${x.reps} reps` : x.durationSeconds ? secondsText(x.durationSeconds) : '';
-  if (x.sets && what) parts.push(`${x.sets} ${x.sets === 1 ? 'set' : 'sets'} × ${what}`);
-  else if (x.sets) parts.push(`${x.sets} ${x.sets === 1 ? 'set' : 'sets'}`);
+  const what = x.reps ? `${x.reps}\u00A0reps` : x.durationSeconds ? secondsText(x.durationSeconds) : '';
+  if (x.sets && what) parts.push(`${x.sets}\u00A0${x.sets === 1 ? 'set' : 'sets'}\u00A0×\u00A0${what}`);
+  else if (x.sets) parts.push(`${x.sets}\u00A0${x.sets === 1 ? 'set' : 'sets'}`);
   else if (what) parts.push(what);
-  if (x.restSeconds) parts.push(`rest ${secondsText(x.restSeconds)}`);
+  if (x.restSeconds) parts.push(`rest\u00A0${secondsText(x.restSeconds)}`);
   return parts.join(' · ');
 }
 

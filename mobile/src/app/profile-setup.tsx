@@ -419,7 +419,7 @@ function ProfileSetup() {
 
 function Shell({ children }: { children: ReactNode }) {
   return (
-    <View style={{ flex: 1, backgroundColor: c.bg }}>
+    <View style={{ flex: 1, backgroundColor: c.bg, overflow: 'hidden' }}>
       <AuthBackdrop />
       <SafeAreaView style={{ flex: 1, alignItems: 'center' }}>
         <View style={{ flex: 1, width: '100%', maxWidth: 520 }}>{children}</View>

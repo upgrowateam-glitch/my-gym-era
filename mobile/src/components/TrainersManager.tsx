@@ -116,7 +116,7 @@ export function TrainersManager({ p, inviteHref }: { p: Palette; inviteHref?: Hr
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
         {shown.map((t) => (
           <View key={t.uid} style={{
-            flexGrow: 1, flexBasis: 320, gap: 12, padding: 16, borderRadius: 18, borderWidth: 1,
+            flexGrow: 1, flexShrink: 1, flexBasis: 300, minWidth: 0, gap: 12, padding: 16, borderRadius: 18, borderWidth: 1,
             borderColor: p.border, backgroundColor: p.card, opacity: busyId === t.uid ? 0.6 : 1,
           }}>
             <Pressable onPress={() => router.push(`/coach/${t.uid}`)} accessibilityRole="button"

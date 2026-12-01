@@ -57,7 +57,7 @@ export const VideoCard = memo(function VideoCard({ p, video, onPress, selected, 
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={selected !== undefined ? { checked: selected } : undefined}
       style={({ pressed }) => ({
-        flexGrow: 1, flexBasis: compact ? 240 : 260, maxWidth: compact ? 340 : 420, borderRadius: 18, overflow: 'hidden',
+        flexGrow: 1, flexShrink: 1, minWidth: 0, flexBasis: compact ? 240 : 260, maxWidth: compact ? 340 : 420, borderRadius: 18, overflow: 'hidden',
         borderWidth: selected ? 2 : 1, borderColor: selected ? p.accent : p.border, backgroundColor: p.card, opacity: pressed ? 0.88 : 1,
       })}>
       <VideoThumb p={p} video={video} height={compact ? 120 : 150} />

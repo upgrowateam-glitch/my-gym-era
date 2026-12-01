@@ -13,6 +13,7 @@
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Palette } from '@/components/ui/UI';
 
 export interface FilterOption { value: string; label: string; color?: string }
@@ -108,6 +109,7 @@ function FilterSheet({ p, sections, value, count, onApply, onClose }: {
   const [draft, setDraft] = useState<FilterValue>(value);
   const { width } = useWindowDimensions();
   const phone = width < 640;
+  const insets = useSafeAreaInsets();
   const results = count(draft);
 
   const toggle = (s: FilterSection, v: string) => setDraft((d) => {
@@ -120,7 +122,7 @@ function FilterSheet({ p, sections, value, count, onApply, onClose }: {
     <Modal transparent visible animationType={phone ? 'slide' : 'fade'} onRequestClose={onClose} statusBarTranslucent>
       <Pressable style={[st.backdrop, phone ? { justifyContent: 'flex-end', padding: 0 } : null]} onPress={onClose}>
         <Pressable onPress={() => {}} style={[st.sheet, { backgroundColor: p.card, borderColor: p.accent + '55' },
-          phone ? { maxWidth: undefined, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, maxHeight: '88%' } : null]}>
+          phone ? { maxWidth: undefined, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, maxHeight: '88%', paddingBottom: 20 + insets.bottom } : null]}>
           <View style={st.head}>
             <Pressable onPress={onClose} accessibilityLabel="Close" style={[st.close, { backgroundColor: p.elevated }]}>
               <Ionicons name="close" size={20} color={p.text} />

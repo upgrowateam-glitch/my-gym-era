@@ -18,7 +18,7 @@ export function ComingSoon({ title, accent, background, description, batch, chil
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: background }}>
       <ScrollView contentContainerStyle={styles.body}>
-        <Text style={[styles.kicker, { color: accent }]}>MY GYM ERA</Text>
+        <Text style={[styles.kicker, { color: accent }]}>SHAMFIT</Text>
         <Text style={styles.title}>{title}</Text>
         {user && <Text style={styles.sub}>Signed in as {user.displayName || user.email} ({user.role})</Text>}
         {children}

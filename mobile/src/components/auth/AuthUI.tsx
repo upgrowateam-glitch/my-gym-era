@@ -84,9 +84,13 @@ export function PhotoBackdrop({ source }: { source: ImageSource }) {
 /** Big uppercase heading in the accent colour with a small caption, e.g. WELCOME BACK / SIGN IN TO CONTINUE. */
 export function PhotoHeading({ title, caption }: { title: string; caption: string }) {
   const a = useAccent();
+  // Fit one line on narrow screens: about 0.72 × font size per capital letter (+ letter spacing).
+  const { width } = useWindowDimensions();
+  const room = Math.min(width, 460) - 48;
+  const fontSize = Math.max(24, Math.min(38, Math.floor(room / (title.length * 0.72))));
   return (
     <View style={{ alignItems: 'center', gap: 6 }}>
-      <Text style={[styles.photoTitle, { color: a.main }]} numberOfLines={1} adjustsFontSizeToFit accessibilityRole="header">
+      <Text style={[styles.photoTitle, { color: a.main, fontSize }]} numberOfLines={1} adjustsFontSizeToFit accessibilityRole="header">
         {title}
       </Text>
       <Text style={[styles.photoCaption, { color: a.light }]}>{caption}</Text>

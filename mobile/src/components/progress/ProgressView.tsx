@@ -351,7 +351,7 @@ function StatTile({ p, icon, label, value, note, noteColor }: {
   p: Palette; icon: keyof typeof Ionicons.glyphMap; label: string; value: string; note?: string; noteColor?: string;
 }) {
   return (
-    <Card p={p} style={{ flexGrow: 1, flexBasis: 150, gap: 4, padding: 14 }}>
+    <Card p={p} style={{ flexGrow: 1, flexShrink: 1, flexBasis: 150, minWidth: 0, gap: 4, padding: 14 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <Text style={{ color: p.textSecondary, fontSize: 12.5, fontWeight: '700' }}>{label}</Text>
         <Ionicons name={icon} size={18} color={p.accent} />

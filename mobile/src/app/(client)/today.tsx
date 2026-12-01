@@ -3,8 +3,8 @@
 // go; the trainer sees how much was followed. Days of the past week and
 // tomorrow can be opened too (ticking: the last 7 days only).
 
-import { useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { ApiError } from '@/lib/api';
@@ -39,6 +39,8 @@ function DayScreen({ date, setDate, diet }: {
   date: string; setDate: (d: string) => void;
   diet: ReturnType<typeof useApi<Awaited<ReturnType<typeof plansApi.of>>['current']>>;
 }) {
+  // The day strip opens scrolled so the selected day is visible.
+  const strip = useRef<ScrollViewInstance>(null);
   const today = todayKey();
   const day = useApi(() => todayApi.day('me', date), `today:day:${date}`);
   const [busy, setBusy] = useState<string | null>(null);
@@ -80,7 +82,12 @@ function DayScreen({ date, setDate, diet }: {
     <Page p={p} kicker="SHAMFIT" title="Today" right={<ClientHeaderActions p={p} />}
       onRefresh={() => { void day.reload(); void diet.reload(); }} refreshing={day.loading && !!d}>
       {/* Day strip: last 6 days, today, tomorrow */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}
+        ref={strip} onContentSizeChange={() => {
+          // Show the selected day (each chip is 54 wide + 8 gap); today is the 7th of 8.
+          const idx = Array.from({ length: 8 }, (_, i) => shift(today, i - 6)).indexOf(date);
+          strip.current?.scrollTo({ x: Math.max(0, idx * 62 - 120), animated: false });
+        }}>
         {Array.from({ length: 8 }, (_, i) => shift(today, i - 6)).map((x) => {
           const on = x === date;
           const dt = new Date(`${x}T00:00:00`);
