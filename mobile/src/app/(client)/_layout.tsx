@@ -12,8 +12,9 @@ export default function UserLayout() {
       <Tabs screenOptions={tabBarOptions(USER)}>
         <Tabs.Screen name="home" options={{ title: 'Home', tabBarIcon: tabIcon('home-outline') }} />
         <Tabs.Screen name="today" options={{ title: 'Today', tabBarIcon: tabIcon('today-outline') }} />
-        <Tabs.Screen name="workouts" options={{ title: 'Workouts', tabBarIcon: tabIcon('barbell-outline') }} />
-        <Tabs.Screen name="nutrition" options={{ title: 'Nutrition', tabBarIcon: tabIcon('nutrition-outline') }} />
+        <Tabs.Screen name="wellness" options={{ title: 'Wellness', tabBarIcon: tabIcon('fitness-outline') }} />
+        <Tabs.Screen name="workouts" options={{ title: 'Workouts', href: null }} />
+        <Tabs.Screen name="nutrition" options={{ title: 'Nutrition', href: null }} />
         <Tabs.Screen name="diary" options={{ title: 'Diary', tabBarIcon: tabIcon('calendar-outline'), href: null }} />
         <Tabs.Screen name="report" options={{ title: 'Progress', tabBarIcon: tabIcon('trending-up-outline') }} />
         <Tabs.Screen name="more" options={{ title: 'Profile', tabBarIcon: tabIcon('person-circle-outline') }} />

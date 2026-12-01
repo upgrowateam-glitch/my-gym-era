@@ -58,7 +58,7 @@ export default function UserHome() {
         </Card>
       )}
 
-      <SectionTitle p={p} right={<Button p={p} small kind="outline" label="All workouts" onPress={() => router.push('/workouts')} />}>
+      <SectionTitle p={p} right={<Button p={p} small kind="outline" label="All workouts" onPress={() => router.push({ pathname: '/wellness', params: { tab: 'workouts' } })} />}>
         Today&apos;s workout
       </SectionTitle>
       {todays.length > 0 ? todays.map((w) => <WorkoutRow key={w.id} p={p} w={w} />) : (
@@ -88,7 +88,7 @@ export default function UserHome() {
             </Text>
           )}
         </View>
-        {diet.data?.current && <Button p={p} small kind="outline" label="View" onPress={() => router.push('/nutrition')} />}
+        {diet.data?.current && <Button p={p} small kind="outline" label="View" onPress={() => router.push({ pathname: '/wellness', params: { tab: 'nutrition' } })} />}
       </Card>
 
       <SectionTitle p={p}>My coach</SectionTitle>
