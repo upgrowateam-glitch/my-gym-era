@@ -14,6 +14,7 @@
 //   messages:read       { clientId, readerRole, messageIds, readAt }
 //   chat:updated        { chat }
 //   typing:update       { clientId, userId, userName, role, isTyping }
+//   presence:update     { clientId, userId, role, online }
 //
 // Client -> Server events:
 //   typing:start        { clientId }
@@ -160,6 +161,30 @@ async function resolveSocketChatTarget(user, rawClientId) {
   return target;
 }
 
+async function emitPresence(user, online) {
+  if (!io || !user) return;
+  if (user.role === 'client') {
+    let target = io.to('admins');
+    if (user.trainer_id) target = target.to(`trainer:${user.trainer_id}`);
+    target.emit('presence:update', {
+      clientId: user.id, userId: user.id, role: 'client', online,
+    });
+    return;
+  }
+  if (canActAsTrainer(user)) {
+    const { rows } = await query(
+      `SELECT id FROM users WHERE trainer_id = $1 AND role = 'client'`,
+      [user.id],
+    );
+    const role = user.role === 'super_admin' ? 'admin' : user.role;
+    for (const c of rows) {
+      io.to(`chat:${c.id}`).emit('presence:update', {
+        clientId: c.id, userId: user.id, role, online,
+      });
+    }
+  }
+}
+
 export function attachRealtime(httpServer) {
   io = new Server(httpServer, { cors: { origin: '*' } });
 
@@ -167,7 +192,7 @@ export function attachRealtime(httpServer) {
     try {
       const payload = verifyToken(socket.handshake.auth?.token);
       const { rows } = await query(
-        'SELECT id, display_name, role, permissions, is_archived FROM users WHERE id = $1',
+        'SELECT id, display_name, role, permissions, trainer_id, is_archived FROM users WHERE id = $1',
         [payload.sub],
       );
       const user = rows[0];
@@ -181,6 +206,7 @@ export function attachRealtime(httpServer) {
 
   io.on('connection', (socket) => {
     const user = socket.data.user;
+    const wasOnline = isUserOnline(user.id);
     socket.join(`user:${user.id}`);
     if (canSeeAllChats(user)) socket.join('admins');
     if (canActAsTrainer(user)) socket.join(`trainer:${user.id}`);
@@ -188,6 +214,7 @@ export function attachRealtime(httpServer) {
 
     // Mark any messages sent while this user/trainer was offline as delivered.
     void markPendingDeliveredForUser(user).catch(() => {});
+    if (!wasOnline) void emitPresence(user, true).catch(() => {});
 
     socket.on('typing:start', async (payload) => {
       try {
@@ -210,7 +237,10 @@ export function attachRealtime(httpServer) {
     });
 
     socket.on('disconnect', () => {
-      if (!isUserOnline(user.id)) clearTypingForUser(user.id);
+      if (!isUserOnline(user.id)) {
+        clearTypingForUser(user.id);
+        void emitPresence(user, false).catch(() => {});
+      }
     });
   });
 

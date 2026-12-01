@@ -258,6 +258,18 @@ async function run() {
   check('unassigned trainer cannot send typing events into another trainer chat',
     !sockUOn.events.some((e) => e.event === 'typing:update' && e.payload.userId === t2.user.uid), sockUOn.events);
 
+  // 6) Real-time Online presence in chat metadata and Socket.IO
+  const metaOnline = await api('GET', `/api/chats/${uOnline.id}`, { token: t1.token });
+  const metaForClient = await api('GET', '/api/chats/me', { token: uOnline.token });
+  check('chat metadata shows otherOnline = true when both connected',
+    metaOnline.data?.chat?.otherOnline === true && metaForClient.data?.chat?.otherOnline === true,
+    { metaOnline: metaOnline.data?.chat, metaForClient: metaForClient.data?.chat });
+  sockUOn.close();
+  await wait(100);
+  check('assigned trainer receives presence:update online=false when user disconnects',
+    sockT1Back.events.some((e) => e.event === 'presence:update' && e.payload.clientId === uOnline.id && e.payload.online === false),
+    sockT1Back.events);
+
   // ── Deactivation ends live sessions ───────────────────────────────────────
   console.log('Account deactivation');
   const trainerUser = await createTestUser(TAG, 'trainer', { managedBy: admin.id });

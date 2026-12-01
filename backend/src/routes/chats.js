@@ -17,7 +17,7 @@ import { query, withTransaction } from '../db.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
 import {
-  emitDeliveryForRows, emitToChat, isChatRecipientOnline, markPendingDeliveredForUser,
+  emitDeliveryForRows, emitToChat, isChatRecipientOnline, isUserOnline, markPendingDeliveredForUser,
 } from '../realtime.js';
 import { canActAsTrainer, hasPermission, isStaffFor } from '../users/userModel.js';
 import * as v from '../validate.js';
@@ -129,7 +129,10 @@ chatsRouter.use('/:clientId', chatAccess, chatRouter);
 
 chatRouter.get('/', async (req, res) => {
   const { rows } = await query('SELECT * FROM chats WHERE client_id = $1', [req.chatClient.id]);
-  res.json({ chat: rows[0] ? toChat(rows[0]) : emptyChat(req.chatClient) });
+  const otherOnline = req.user.role === 'client'
+    ? isUserOnline(req.chatClient.trainer_id)
+    : isUserOnline(req.chatClient.id);
+  res.json({ chat: { ...(rows[0] ? toChat(rows[0]) : emptyChat(req.chatClient)), otherOnline } });
 });
 
 chatRouter.get('/messages', async (req, res) => {

@@ -26,12 +26,20 @@ export interface MessagesReadPayload {
   readAt: string;
 }
 
+export interface PresenceEventPayload {
+  clientId: string;
+  userId: string;
+  role: 'client' | 'trainer' | 'admin';
+  online: boolean;
+}
+
 export interface ChatServerEvents {
   'message:new': (payload: { clientId: string; message: ChatMessage }) => void;
   'chat:updated': (payload: { chat: ChatThread }) => void;
   'messages:delivered': (payload: MessagesDeliveredPayload) => void;
   'messages:read': (payload: MessagesReadPayload) => void;
   'typing:update': (payload: TypingEventPayload) => void;
+  'presence:update': (payload: PresenceEventPayload) => void;
   connect: () => void;
   disconnect: () => void;
 }
@@ -72,6 +80,7 @@ export function connectChatSocket(token: string | null) {
     'messages:delivered',
     'messages:read',
     'typing:update',
+    'presence:update',
     'connect',
     'disconnect',
   ];

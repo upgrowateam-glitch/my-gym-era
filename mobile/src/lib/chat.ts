@@ -32,6 +32,7 @@ export interface ChatThread {
   lastMessageTime: string | null;
   unreadAdminCount: number;
   unreadClientCount: number;
+  otherOnline?: boolean;
 }
 
 export type MessageStatus = 'pending' | 'sent' | 'delivered' | 'read';

@@ -83,6 +83,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [otherOnline, setOtherOnline] = useState(false);
   const [otherTyping, setOtherTyping] = useState(false);
 
   const insets = useSafeAreaInsets();
@@ -175,6 +176,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
         ]);
         if (cancelled) return;
         setChatName(thread.clientName);
+        setOtherOnline(Boolean(thread.otherOnline));
         const pendingHere = queued
           .filter((q) => q.targetUserId === targetUserId && (!topicFilter || q.topic === topicFilter))
           .map(queuedToChatMessage);
@@ -248,6 +250,11 @@ function ChatScreen({ id, initialTopic, initialTab }: {
       if (ev.isTyping) requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: true }));
     });
 
+    const unsubPresence = subscribeChatEvent('presence:update', (ev) => {
+      if (ev.clientId !== resolvedClientId || ev.userId === uid) return;
+      setOtherOnline(ev.online);
+    });
+
     // Fallback periodic sync in case a Socket.IO frame was missed on spotty mobile networks.
     const poll = tab === 'chat' ? setInterval(() => { void syncFromServer(); }, 15000) : null;
 
@@ -260,6 +267,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
       unsubDelivered();
       unsubRead();
       unsubTyping();
+      unsubPresence();
     };
   }, [targetUserId, resolvedClientId, filterTopic, isClient, tab, user?.uid]);
 
@@ -376,9 +384,9 @@ function ChatScreen({ id, initialTopic, initialTab }: {
             </Pressable>
             <View style={{ flex: 1 }}>
               <Text style={{ color: p.text, fontSize: 17, fontWeight: '800' }} numberOfLines={1}>{title}</Text>
-              <Text style={{ color: otherTyping ? TYPING_GREEN : p.textSecondary, fontSize: 12, fontWeight: otherTyping ? '700' : '400' }}>
-                {otherTyping
-                  ? 'Typing...'
+              <Text style={{ color: otherOnline ? TYPING_GREEN : p.textSecondary, fontSize: 12, fontWeight: otherOnline ? '700' : '400' }}>
+                {otherOnline
+                  ? 'Online'
                   : (isClient ? 'Workout doubts, diet doubts & feedback' : 'Private coaching messages & feedback')}
               </Text>
             </View>
