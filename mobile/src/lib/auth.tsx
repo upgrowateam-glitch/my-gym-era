@@ -5,7 +5,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
 import { api, ApiError, setAuthToken, setSessionInvalidHandler, type SessionInvalidReason } from './api';
-import { connectChatSocket, disconnectChatSocket } from './socket';
+import { connectChatSocket, disconnectChatSocket, ensureChatSocketConnected } from './socket';
 import { getItem, removeItem, setItem } from './storage';
 import { invalidateApiCache } from './useApi';
 import type { Role, Session, User } from './types';
@@ -148,18 +148,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
     };
     const sub = AppState.addEventListener('change', (next) => {
-      if (next === 'active') verify();
+      if (next === 'active') {
+        ensureChatSocketConnected();
+        verify();
+      }
     });
     const timer = setInterval(verify, SESSION_CHECK_MS);
     let removeWebListeners: (() => void) | undefined;
     if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof document !== 'undefined') {
       const onVisible = () => {
-        if (document.visibilityState === 'visible') verify();
+        if (document.visibilityState === 'visible') {
+          ensureChatSocketConnected();
+          verify();
+        }
       };
-      window.addEventListener('focus', verify);
+      const onFocusOrOnline = () => {
+        ensureChatSocketConnected();
+        verify();
+      };
+      window.addEventListener('focus', onFocusOrOnline);
+      window.addEventListener('online', onFocusOrOnline);
       document.addEventListener('visibilitychange', onVisible);
       removeWebListeners = () => {
-        window.removeEventListener('focus', verify);
+        window.removeEventListener('focus', onFocusOrOnline);
+        window.removeEventListener('online', onFocusOrOnline);
         document.removeEventListener('visibilitychange', onVisible);
       };
     }

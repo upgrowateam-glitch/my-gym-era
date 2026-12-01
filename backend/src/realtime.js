@@ -186,7 +186,11 @@ async function emitPresence(user, online) {
 }
 
 export function attachRealtime(httpServer) {
-  io = new Server(httpServer, { cors: { origin: '*' } });
+  io = new Server(httpServer, {
+    cors: { origin: '*' },
+    pingInterval: 10000,
+    pingTimeout: 5000,
+  });
 
   io.use(async (socket, next) => {
     try {

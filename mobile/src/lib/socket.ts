@@ -105,6 +105,11 @@ export function isChatSocketConnected(): boolean {
   return Boolean(socket?.connected);
 }
 
+export function ensureChatSocketConnected() {
+  if (!socket || !currentToken) return;
+  if (!socket.connected) socket.connect();
+}
+
 export function subscribeChatEvent<K extends EventName>(event: K, handler: ChatServerEvents[K]): () => void {
   let set = listeners.get(event);
   if (!set) {

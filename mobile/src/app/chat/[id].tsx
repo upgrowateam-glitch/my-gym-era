@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
-  Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View,
+  AppState, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
@@ -255,6 +255,19 @@ function ChatScreen({ id, initialTopic, initialTab }: {
       setOtherOnline(ev.online);
     });
 
+    // Re-sync immediately when returning to the app or tab after leaving it.
+    const appSub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void syncFromServer();
+    });
+    let removeVis: (() => void) | undefined;
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      const onVis = () => {
+        if (document.visibilityState === 'visible') void syncFromServer();
+      };
+      document.addEventListener('visibilitychange', onVis);
+      removeVis = () => document.removeEventListener('visibilitychange', onVis);
+    }
+
     // Fallback periodic sync in case a Socket.IO frame was missed on spotty mobile networks.
     const poll = tab === 'chat' ? setInterval(() => { void syncFromServer(); }, 15000) : null;
 
@@ -262,6 +275,8 @@ function ChatScreen({ id, initialTopic, initialTab }: {
       cancelled = true;
       clearTimeout(t);
       if (poll) clearInterval(poll);
+      appSub.remove();
+      removeVis?.();
       unsubConn();
       unsubNew();
       unsubDelivered();
