@@ -50,7 +50,8 @@ export const toNotification = (r) => ({
 
 export async function unreadNotificationsCount(userId) {
   const { rows } = await query(
-    'SELECT count(*)::int AS n FROM notifications WHERE user_id = $1 AND NOT is_read',
+    `SELECT count(*)::int AS n FROM notifications
+     WHERE user_id = $1 AND NOT is_read AND type <> 'message_received'`,
     [userId],
   );
   return rows[0].n;
@@ -67,9 +68,9 @@ export async function dispatchPushForNotification(userId, notification, unread) 
     sound: 'default',
     priority: 'high',
     channelId,
-    badge: unread,
+    ...(unread !== undefined ? { badge: unread } : {}),
     data: {
-      notificationId: notification.id,
+      ...(notification.id ? { notificationId: notification.id } : {}),
       type: notification.type,
       link: notification.link,
       ...notification.meta,
@@ -81,6 +82,23 @@ export async function dispatchPushForNotification(userId, notification, unread) 
       await query('DELETE FROM push_tokens WHERE token = $1', [payloads[i].to]).catch(() => {});
     }
   }
+}
+
+/**
+ * Sends an OS push notification with sound for a chat message without storing
+ * a duplicate item in the Notification Bell feed (chat unread counts live on
+ * the Messages icon).
+ */
+export function sendMessagePush({ userId, title, body, link, meta = {} }) {
+  if (!userId) return;
+  void dispatchPushForNotification(userId, {
+    id: null,
+    type: 'message_received',
+    title,
+    body,
+    link,
+    meta,
+  }).catch(() => {});
 }
 
 /**

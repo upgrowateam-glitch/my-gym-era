@@ -140,25 +140,30 @@ function openNotificationLink(data: Record<string, unknown> | undefined) {
  * Attaches live notification response handlers (native tap navigation + badge sync,
  * and web browser OS notification + sound chime). Returns cleanup function.
  */
-export function attachPushListeners(): () => void {
+export function attachPushListeners(currentUserId?: string): () => void {
   const cleanups: (() => void)[] = [];
 
   if (Platform.OS === 'web') {
-    const unsubWeb = subscribeChatEvent('notification:new', ({ notification }) => {
+    const showWeb = (title: string, body: string | undefined, tag: string, link: string | null, notificationId?: string) => {
       playWebChime();
       if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-        const n = new Notification(notification.title, {
-          body: notification.body || undefined,
-          tag: notification.id,
-        });
+        const n = new Notification(title, { body, tag });
         n.onclick = () => {
           window.focus();
-          openNotificationLink({ link: notification.link, notificationId: notification.id });
+          openNotificationLink({ link, ...(notificationId ? { notificationId } : {}) });
           n.close();
         };
       }
+    };
+    const unsubWeb = subscribeChatEvent('notification:new', ({ notification }) => {
+      showWeb(notification.title, notification.body || undefined, notification.id, notification.link, notification.id);
     });
-    cleanups.push(unsubWeb);
+    const unsubMsg = subscribeChatEvent('message:new', ({ clientId, message }) => {
+      if (currentUserId && message.senderId === currentUserId) return;
+      const title = `New message from ${message.senderName || (message.senderRole === 'client' ? 'User' : 'Coach')}`;
+      showWeb(title, message.text || 'Sent an image', `msg:${message.id}`, message.senderRole === 'client' ? `/chat/${clientId}` : '/chat/me');
+    });
+    cleanups.push(unsubWeb, unsubMsg);
     return () => cleanups.forEach((fn) => fn());
   }
 

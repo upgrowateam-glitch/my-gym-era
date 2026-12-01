@@ -16,7 +16,7 @@ function PushNotificationManager() {
   useEffect(() => {
     if (!uid) return;
     void registerDeviceForPushNotifications();
-    return attachPushListeners();
+    return attachPushListeners(uid);
   }, [uid]);
 
   return null;

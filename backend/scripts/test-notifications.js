@@ -168,13 +168,13 @@ async function run() {
   // Fetch userA notifications (also generates today's daily workout reminder!)
   const uNotifs = await api('GET', '/api/notifications', { token: userA.token });
   const typesA = new Set(uNotifs.data?.notifications?.map((n) => n.type));
-  check('userA has trainer_assigned, workout_assigned, diet_assigned, message_received, workout_reminder',
+  check('userA has trainer_assigned, workout_assigned, diet_assigned, workout_reminder (and NOT message_received in bell)',
     uNotifs.status === 200
       && typesA.has('trainer_assigned')
       && typesA.has('workout_assigned')
       && typesA.has('diet_assigned')
-      && typesA.has('message_received')
-      && typesA.has('workout_reminder'),
+      && typesA.has('workout_reminder')
+      && !typesA.has('message_received'),
     uNotifs.data?.notifications);
 
   // Deduplication check: fetching again does NOT duplicate today's daily workout reminder
@@ -202,9 +202,9 @@ async function run() {
   check('userA marks all notifications read → unread = 0', readAll.status === 200 && readAll.data.unread === 0);
 
   const tNotifs = await api('GET', '/api/notifications', { token: trainerA.token });
-  check('trainerA has trainer_assigned and message_received notifications',
+  check('trainerA bell has trainer_assigned and excludes chat messages (messages stay on Messages icon)',
     tNotifs.data.notifications.some((n) => n.type === 'trainer_assigned')
-      && tNotifs.data.notifications.some((n) => n.type === 'message_received'),
+      && !tNotifs.data.notifications.some((n) => n.type === 'message_received'),
     tNotifs.data?.notifications);
 
   // ── 4. Admin Activity Overview ────────────────────────────────────────────

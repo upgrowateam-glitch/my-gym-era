@@ -46,7 +46,7 @@ notificationsRouter.get('/', async (req, res) => {
   const unreadOnly = req.query.unread === 'true';
   const { rows } = await query(
     `SELECT * FROM notifications
-     WHERE user_id = $1 ${unreadOnly ? 'AND NOT is_read' : ''}
+     WHERE user_id = $1 AND type <> 'message_received' ${unreadOnly ? 'AND NOT is_read' : ''}
      ORDER BY created_at DESC LIMIT 80`,
     [req.user.id],
   );
