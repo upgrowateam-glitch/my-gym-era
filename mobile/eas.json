@@ -10,13 +10,13 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://fitzone.upgrowa.cloud"
+        "EXPO_PUBLIC_API_URL": "https://shamfit.upgrowa.cloud"
       }
     },
     "production": {
       "channel": "production",
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://fitzone.upgrowa.cloud"
+        "EXPO_PUBLIC_API_URL": "https://shamfit.upgrowa.cloud"
       }
     }
   }
