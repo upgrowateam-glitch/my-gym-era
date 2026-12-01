@@ -91,7 +91,8 @@ export default function AdminDashboard() {
           <KpiRow>
             {viewUsers && <Kpi minWidth={150} icon="people-outline" label="Users" value={d?.stats.clients} onPress={() => go('/admin/users')}
               note={d ? `${fmt(d.stats.archivedClients)} deactivated` : undefined} />}
-            <Kpi minWidth={150} icon="barbell-outline" label="My trainers" value={d?.stats.myTrainers} onPress={() => go('/admin/trainers')}
+            <Kpi minWidth={150} icon="barbell-outline" label="My trainers" value={d?.stats.myTrainers}
+              onPress={() => go({ pathname: '/admin/users', params: { tab: 'trainers' } })}
               note="Trainers you invited" />
             {viewUsers && <Kpi minWidth={150} icon="sparkles-outline" label="New this month" value={users ? newThisMonth : undefined}
               onPress={() => go('/admin/users')} note="New registrations" />}
@@ -126,7 +127,8 @@ export default function AdminDashboard() {
             </Panel>
 
             {/* 2. Trainer management */}
-            <Panel title="Trainer management" icon="barbell-outline" action={{ label: 'All trainers', onPress: () => go('/admin/trainers') }}>
+            <Panel title="Trainer management" icon="barbell-outline"
+              action={{ label: 'All trainers', onPress: () => go({ pathname: '/admin/users', params: { tab: 'trainers' } }) }}>
               {!d ? <Loading /> : (
                 <>
                   {d.trainers.length === 0

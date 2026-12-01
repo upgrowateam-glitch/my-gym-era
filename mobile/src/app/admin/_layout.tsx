@@ -21,9 +21,10 @@ export default function AdminLayout() {
       >
         <Tabs.Screen name="index" options={{ title: 'Dashboard', tabBarIcon: tabIcon('grid-outline') }} />
         <Tabs.Screen name="users" options={{
-          title: 'Users', tabBarIcon: tabIcon('people-outline'), href: can(user, 'view_users') ? undefined : null,
+          title: can(user, 'view_users') ? 'Users' : 'Trainers',
+          tabBarIcon: tabIcon('people-outline'),
         }} />
-        <Tabs.Screen name="trainers" options={{ title: 'Trainers', tabBarIcon: tabIcon('barbell-outline') }} />
+        <Tabs.Screen name="trainers" options={{ title: 'Trainers', href: null }} />
         <Tabs.Screen name="library" options={{ title: 'Library', tabBarIcon: tabIcon('film-outline') }} />
         <Tabs.Screen name="invitations" options={{
           title: 'Invitations', tabBarIcon: tabIcon('mail-outline'), href: can(user, 'invite_trainers') ? undefined : null,
