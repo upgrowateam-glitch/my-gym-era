@@ -4,10 +4,12 @@
 //
 //   GET  /api/chats                          (admin: all, trainer: their users) newest first
 //   GET  /api/chats/unread-count             staff: unread from users; user: own unread
-//   GET  /api/chats/:clientId                one conversation (counts, online, contact = who the call button rings)
+//   GET  /api/chats/:clientId                one conversation (counts, online)
 //   GET  /api/chats/:clientId/messages?limit=50&before=<ISO time>   newest first
 //   POST /api/chats/:clientId/messages { text, imageUrl? }
 //   POST /api/chats/:clientId/read           reset my unread count
+//   POST /api/chats/:clientId/calls          start an in-app voice call (see calls.js)
+//   GET  /api/chats/:clientId/calls          call history
 //
 // `:clientId` is the user the chat belongs to ("me" for a user's own chat).
 // A user can only use their own chat; their trainer and admins can use it too.
@@ -20,7 +22,7 @@ import {
   emitDeliveryForRows, emitToChat, isChatRecipientOnline, isUserOnline, markPendingDeliveredForUser,
 } from '../realtime.js';
 import { sendMessagePush } from '../notifications.js';
-import { getSetting } from '../settings.js';
+import { listChatCalls, startCall } from './calls.js';
 import { canActAsTrainer, hasPermission, isStaffFor } from '../users/userModel.js';
 import * as v from '../validate.js';
 
@@ -53,6 +55,7 @@ const toMessage = (r) => ({
   readAt: r.read_at ?? null,
   isRead: r.is_read,
   status: r.is_read ? 'read' : r.delivered_at ? 'delivered' : 'sent',
+  callId: r.call_id ?? null,
 });
 
 const emptyChat = (client) => ({
@@ -109,7 +112,7 @@ async function chatAccess(req, _res, next) {
   const id = req.params.clientId === 'me' ? req.user.id : req.params.clientId;
   const self = id === req.user.id;
   if (!self && req.user.role === 'client') throw forbidden();
-  const { rows } = await query('SELECT id, display_name, role, trainer_id, whatsapp FROM users WHERE id = $1', [id]);
+  const { rows } = await query('SELECT id, display_name, role, trainer_id FROM users WHERE id = $1', [id]);
   const target = rows[0];
   if (!self) {
     if (!target) {
@@ -126,18 +129,6 @@ async function chatAccess(req, _res, next) {
   next();
 }
 
-// Who the call button in the chat rings, and their number (null if none saved).
-// A user calls their own trainer (or the gym support number when they have no
-// trainer); staff call the user. Numbers come from each person's profile.
-async function callContact(req) {
-  if (req.user.role !== 'client') return { name: req.chatClient.display_name, phone: req.chatClient.whatsapp ?? null };
-  if (req.chatClient.trainer_id) {
-    const { rows } = await query('SELECT display_name, whatsapp FROM users WHERE id = $1', [req.chatClient.trainer_id]);
-    if (rows[0]) return { name: rows[0].display_name, phone: rows[0].whatsapp ?? null };
-  }
-  return { name: 'Support', phone: (await getSetting('support_whatsapp')) || null };
-}
-
 const chatRouter = Router({ mergeParams: true });
 chatsRouter.use('/:clientId', chatAccess, chatRouter);
 
@@ -146,7 +137,7 @@ chatRouter.get('/', async (req, res) => {
   const otherOnline = req.user.role === 'client'
     ? isUserOnline(req.chatClient.trainer_id)
     : isUserOnline(req.chatClient.id);
-  res.json({ chat: { ...(rows[0] ? toChat(rows[0]) : emptyChat(req.chatClient)), otherOnline, contact: await callContact(req) } });
+  res.json({ chat: { ...(rows[0] ? toChat(rows[0]) : emptyChat(req.chatClient)), otherOnline } });
 });
 
 chatRouter.get('/messages', async (req, res) => {
@@ -245,6 +236,9 @@ chatRouter.post('/messages', async (req, res) => {
 
   res.status(201).json({ message, chat });
 });
+
+chatRouter.post('/calls', startCall);
+chatRouter.get('/calls', listChatCalls);
 
 chatRouter.post('/read', async (req, res) => {
   const asStaff = req.user.role !== 'client';

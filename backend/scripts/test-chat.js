@@ -265,18 +265,14 @@ async function run() {
     metaOnline.data?.chat?.otherOnline === true && metaForClient.data?.chat?.otherOnline === true,
     { metaOnline: metaOnline.data?.chat, metaForClient: metaForClient.data?.chat });
 
-  // 7) Call button: each side gets the other person's saved number
-  check('no number saved yet → contact phone is null',
-    metaForClient.data?.chat?.contact?.phone === null && metaOnline.data?.chat?.contact?.phone === null,
-    { client: metaForClient.data?.chat?.contact, trainer: metaOnline.data?.chat?.contact });
+  // 7) Privacy: the chat never sends anyone's phone number (calls are in-app)
   await api('PATCH', '/api/users/me', { token: t1.token, body: { whatsapp: '+91 98765 11111' } });
   await api('PATCH', '/api/users/me', { token: uOnline.token, body: { whatsapp: '+91 98765 22222' } });
-  const callForClient = (await api('GET', '/api/chats/me', { token: uOnline.token })).data?.chat?.contact;
-  const callForTrainer = (await api('GET', `/api/chats/${uOnline.id}`, { token: t1.token })).data?.chat?.contact;
-  check('user gets their trainer\'s number to call', callForClient?.phone?.replace(/\D/g, '') === '919876511111', callForClient);
-  check('trainer gets the user\'s number to call', callForTrainer?.phone?.replace(/\D/g, '') === '919876522222', callForTrainer);
-  check('other trainer still cannot open the chat (no number leak)',
-    (await api('GET', `/api/chats/${uOnline.id}`, { token: t2.token })).status === 403);
+  const chatForClient = await api('GET', '/api/chats/me', { token: uOnline.token });
+  const chatForTrainer = await api('GET', `/api/chats/${uOnline.id}`, { token: t1.token });
+  check('chat info contains no phone numbers (either side)',
+    !/98765/.test(JSON.stringify(chatForClient.data)) && !/98765/.test(JSON.stringify(chatForTrainer.data)),
+    { client: chatForClient.data, trainer: chatForTrainer.data });
   sockUOn.close();
   await wait(100);
   check('assigned trainer receives presence:update online=false when user disconnects',

@@ -38,4 +38,16 @@ export const config = {
     },
     expiresIn: process.env.JWT_EXPIRES_IN ?? '7d',
   },
+  // In-app voice calls (LiveKit). Calls are switched off until all three are set.
+  //   LIVEKIT_URL         wss://<project>.livekit.cloud
+  //   LIVEKIT_API_KEY     from LiveKit Cloud → Settings → API keys
+  //   LIVEKIT_API_SECRET  (never commit or paste it anywhere)
+  livekit: {
+    url: process.env.LIVEKIT_URL || '',
+    apiKey: process.env.LIVEKIT_API_KEY || '',
+    apiSecret: process.env.LIVEKIT_API_SECRET || '',
+    get enabled() {
+      return Boolean(this.url && this.apiKey && this.apiSecret);
+    },
+  },
 };

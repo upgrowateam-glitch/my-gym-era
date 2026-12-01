@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
-  AppState, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, Text, TextInput, View,
+  AppState, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
@@ -19,7 +19,9 @@ import {
   uploadChatImage, type ChatMessage, type ChatTopic, type MessageStatus,
 } from '@/lib/chat';
 import { emitTyping, subscribeChatEvent } from '@/lib/socket';
-import { ask, confirm } from '@/lib/confirm';
+import { confirm } from '@/lib/confirm';
+import { callsApi, stashCallMedia } from '@/lib/calls';
+import { callsSupported, ensureMicPermission } from '@/lib/callPlatform';
 import { FeedbackPanel } from '@/components/chat/FeedbackPanel';
 import { RequireRole } from '@/components/RequireRole';
 import { Avatar, Chips, Notice } from '@/components/ui/UI';
@@ -88,7 +90,6 @@ function ChatScreen({ id, initialTopic, initialTab }: {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [otherOnline, setOtherOnline] = useState(false);
-  const [contact, setContact] = useState<{ name: string; phone: string | null } | null>(null);
   const [otherTyping, setOtherTyping] = useState(false);
 
   const insets = useSafeAreaInsets();
@@ -182,7 +183,6 @@ function ChatScreen({ id, initialTopic, initialTab }: {
         if (cancelled) return;
         setChatName(thread.clientName);
         setOtherOnline(Boolean(thread.otherOnline));
-        setContact(thread.contact ?? null);
         const pendingHere = queued
           .filter((q) => q.targetUserId === targetUserId && (!topicFilter || q.topic === topicFilter))
           .map(queuedToChatMessage);
@@ -384,29 +384,31 @@ function ChatScreen({ id, initialTopic, initialTab }: {
     ? (messages ?? []).filter((m) => m.text.toLowerCase().includes(trimmedQuery))
     : messages;
 
-  // Call button: opens the phone's own dialer (normal call) or WhatsApp with
-  // the other person's saved number. No number saved → explain how to add one.
+  // Call button: an in-app voice call (no phone numbers). The other person's
+  // phone rings inside ShamFit; this phone shows "Calling <name>…".
+  const [calling, setCalling] = useState(false);
   const callOther = async () => {
-    const who = contact?.name || title;
-    const phone = contact?.phone?.trim();
-    if (!phone) {
-      await confirm('No phone number',
-        isClient
-          ? `${who} hasn't added a phone number yet. You can still message them here.`
-          : `${who} hasn't added a phone number yet. They can add it in My profile → WhatsApp number. Tip: add your own number there too, so your users can call you.`,
+    if (calling) return;
+    if (!callsSupported()) {
+      await confirm('Update ShamFit', 'Calls need the newest version of the ShamFit app. Please install it and try again.',
         'OK', { hideCancel: true, icon: 'call-outline' });
       return;
     }
-    const digits = phone.replace(/[^\d+]/g, '');
-    const choice = await ask(`Call ${who}`, `${phone}\n\nPhone call uses your normal phone line. WhatsApp opens their chat, where you can tap the call icon.`,
-      'Phone call', { tone: 'gold', altLabel: 'WhatsApp', altTone: 'whatsapp', icon: 'call-outline' });
-    if (choice === 'cancel') return;
-    const url = choice === 'ok' ? `tel:${digits}` : `https://wa.me/${digits.replace(/^\+/, '')}`;
+    setCalling(true);
     try {
-      await Linking.openURL(url);
-    } catch {
-      await confirm('Could not open', choice === 'ok' ? 'This device cannot make phone calls.' : 'Could not open WhatsApp. Is it installed?',
-        'OK', { hideCancel: true });
+      if (!(await ensureMicPermission())) {
+        await confirm('Microphone needed', 'Allow ShamFit to use the microphone so the other person can hear you.',
+          'OK', { hideCancel: true, icon: 'mic-off-outline' });
+        return;
+      }
+      const { call, media } = await callsApi.start(targetUserId);
+      if (media) stashCallMedia(call.id, media);
+      router.push(`/call/${call.id}`);
+    } catch (e) {
+      await confirm('Could not call', e instanceof ApiError ? e.message : 'Please check your internet and try again.',
+        'OK', { hideCancel: true, icon: 'call-outline' });
+    } finally {
+      setCalling(false);
     }
   };
 
@@ -460,9 +462,10 @@ function ChatScreen({ id, initialTopic, initialTab }: {
             </View>
             <Pressable
               onPress={() => { void callOther(); }}
+              disabled={calling}
               hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel={`Call ${contact?.name || title}`}
+              accessibilityLabel={`Voice call ${title}`}
               style={({ pressed }) => ({
                 width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center',
                 opacity: pressed ? 0.75 : 1,
@@ -560,6 +563,19 @@ function ChatScreen({ id, initialTopic, initialTab }: {
                 </View>
               )}
               {visibleMessages?.map((m) => {
+                // A finished call: a small centred line ("📞 Voice call · 4 min 12 s").
+                if (m.callId) {
+                  const missed = !m.text.startsWith('📞 Voice call');
+                  return (
+                    <View key={m.id} style={{ alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6,
+                      paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: p.card, borderWidth: 1, borderColor: p.border }}>
+                      <Text style={{ color: missed ? '#F87171' : p.text, fontSize: 12.5, fontWeight: '600' }}>{m.text}</Text>
+                      <Text style={{ color: p.textSecondary, fontSize: 11 }}>
+                        {new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </Text>
+                    </View>
+                  );
+                }
                 const mine = isClient ? m.senderRole === 'client' : m.senderRole !== 'client';
                 const topicColor = TOPIC_COLORS[m.topic] ?? p.textSecondary;
                 const status = messageStatus(m);

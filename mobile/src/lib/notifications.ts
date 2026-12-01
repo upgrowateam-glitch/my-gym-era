@@ -11,7 +11,8 @@ export type NotificationType =
   | 'diet_assigned'
   | 'message_received'
   | 'workout_reminder'
-  | 'profile_reminder';
+  | 'profile_reminder'
+  | 'missed_call';
 
 export interface AppNotification {
   id: string;

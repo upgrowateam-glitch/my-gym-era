@@ -11,6 +11,7 @@ import { adminRouter } from './routes/admin.js';
 import { trainerRouter } from './routes/trainer.js';
 import { invitationsRouter } from './routes/invitations.js';
 import { chatsRouter } from './routes/chats.js';
+import { callsRouter } from './routes/calls.js';
 import { uploadsRouter } from './routes/uploads.js';
 import { libraryRouter, workoutsRouter } from './routes/workouts.js';
 import { nutritionRouter } from './routes/nutrition.js';
@@ -47,6 +48,7 @@ export function createApp() {
   app.use('/api/trainer', trainerRouter);
   app.use('/api/invitations', invitationsRouter);
   app.use('/api/chats', chatsRouter);
+  app.use('/api/calls', callsRouter);
   app.use('/api/uploads', uploadsRouter);
   app.use('/api/library', libraryRouter);
   app.use('/api/workouts', workoutsRouter);

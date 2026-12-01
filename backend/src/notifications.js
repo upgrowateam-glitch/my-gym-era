@@ -11,6 +11,7 @@ export const NOTIFICATION_TYPES = [
   'message_received',
   'workout_reminder',
   'profile_reminder',
+  'missed_call',
 ];
 
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
@@ -60,7 +61,7 @@ export async function unreadNotificationsCount(userId) {
 export async function dispatchPushForNotification(userId, notification, unread) {
   const { rows } = await query('SELECT token FROM push_tokens WHERE user_id = $1', [userId]);
   if (!rows.length) return;
-  const channelId = notification.type === 'message_received' ? 'messages' : 'alerts';
+  const channelId = notification.type === 'message_received' || notification.type === 'missed_call' ? 'messages' : 'alerts';
   const payloads = rows.map((r) => ({
     to: r.token,
     title: notification.title,
@@ -82,6 +83,36 @@ export async function dispatchPushForNotification(userId, notification, unread) 
       await query('DELETE FROM push_tokens WHERE token = $1', [payloads[i].to]).catch(() => {});
     }
   }
+}
+
+/**
+ * Incoming call: rings the receiver's phones (Android "calls" channel with the
+ * ringtone and Answer / Decline buttons). Not stored in the bell feed, and it
+ * expires when the ringing would have stopped anyway.
+ */
+export function sendCallPush(userId, { title, body, data, ttlSeconds = 35 }) {
+  if (!userId) return;
+  void (async () => {
+    const { rows } = await query('SELECT token FROM push_tokens WHERE user_id = $1', [userId]);
+    if (!rows.length) return;
+    const payloads = rows.map((r) => ({
+      to: r.token,
+      title,
+      body,
+      sound: 'ringtone.wav',
+      priority: 'high',
+      channelId: 'calls',
+      categoryId: 'incoming_call',
+      ttl: ttlSeconds,
+      data,
+    }));
+    const tickets = await pushSender(payloads).catch(() => []);
+    for (let i = 0; i < tickets.length; i++) {
+      if (tickets[i]?.details?.error === 'DeviceNotRegistered') {
+        await query('DELETE FROM push_tokens WHERE token = $1', [payloads[i].to]).catch(() => {});
+      }
+    }
+  })().catch(() => {});
 }
 
 /**

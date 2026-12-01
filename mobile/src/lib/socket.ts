@@ -5,6 +5,7 @@ import { io, type Socket } from 'socket.io-client';
 import { API_URL } from './api';
 import type { ChatMessage, ChatThread } from './chat';
 import type { AppNotification } from './notifications';
+import type { Call } from './calls';
 
 export interface TypingEventPayload {
   clientId: string;
@@ -43,6 +44,10 @@ export interface ChatServerEvents {
   'presence:update': (payload: PresenceEventPayload) => void;
   'notification:new': (payload: { notification: AppNotification }) => void;
   'notifications:unread': (payload: { unread: number }) => void;
+  /** Someone is calling me (in-app voice call). */
+  'call:incoming': (payload: { call: Call }) => void;
+  /** A call I am part of changed (answered, declined, ended, missed…). */
+  'call:update': (payload: { call: Call }) => void;
   connect: () => void;
   disconnect: () => void;
 }
@@ -86,6 +91,8 @@ export function connectChatSocket(token: string | null) {
     'presence:update',
     'notification:new',
     'notifications:unread',
+    'call:incoming',
+    'call:update',
     'connect',
     'disconnect',
   ];
