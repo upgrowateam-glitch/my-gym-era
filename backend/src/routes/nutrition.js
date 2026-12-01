@@ -21,6 +21,7 @@
 import { Router } from 'express';
 import { query, withTransaction } from '../db.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
+import { createNotification } from '../notifications.js';
 import { badRequest, conflict, forbidden, notFound } from '../errors.js';
 import { USER_COLUMNS, isStaffFor } from '../users/userModel.js';
 import * as v from '../validate.js';
@@ -366,7 +367,16 @@ nutritionRouter.post('/plans', staffOnly, async (req, res) => {
     }
     return rows[0].id;
   });
-  res.status(201).json({ plan: await loadPlan(id, baseOf(req)) });
+  const plan = await loadPlan(id, baseOf(req));
+  await createNotification({
+    userId,
+    type: 'diet_assigned',
+    title: `New diet plan: ${title}`,
+    body: `${plan.totals.calories} kcal/day · sent by ${req.user.display_name || 'your coach'}.`,
+    link: '/wellness?tab=nutrition',
+    meta: { planId: id },
+  });
+  res.status(201).json({ plan });
 });
 
 nutritionRouter.delete('/plans/:id', staffOnly, async (req, res) => {

@@ -71,6 +71,7 @@ export interface SuperOverview {
   invitations: { pending: number; used: number; expired: number; revoked: number; latest: Invitation[] };
   trainers: TrainerSummary[];
   library: { videos: number; categories: number; workoutsSent: number; workoutsCompleted: number; foods: number; nutritionPlans: number };
+  activity?: import('./notifications').AdminActivityOverview;
 }
 
 export interface TrainerSummary extends User {

@@ -22,6 +22,9 @@ import { ADMIN as p } from '@/theme/palettes';
 import { library } from '@/lib/workouts';
 import { foodsApi } from '@/lib/nutrition';
 import { progressApi } from '@/lib/progress';
+import { notificationsApi } from '@/lib/notifications';
+import { NotificationBell } from '@/components/notifications/NotificationBell';
+import { AdminActivityPanel } from '@/components/staff/AdminActivityPanel';
 
 const go = (href: Href) => router.push(href);
 const NEEDS_VIEW_USERS = 'Needs the "View all users" access from the Super Admin.';
@@ -43,7 +46,7 @@ export default function AdminDashboard() {
   const inviteTrainers = can(user, 'invite_trainers');
 
   const data = useApi(async () => {
-    const [stats, trainers, users, categories, videos, foods, foodCategories, progress] = await Promise.all([
+    const [stats, trainers, users, categories, videos, foods, foodCategories, progress, activity] = await Promise.all([
       api.get<AdminStats>('/api/admin/stats'),
       api.get<{ trainers: TrainerSummary[] }>('/api/admin/trainers').then((r) => r.trainers),
       viewUsers ? api.get<{ users: User[] }>('/api/users', { role: 'client' }).then((r) => r.users) : Promise.resolve(null),
@@ -52,8 +55,9 @@ export default function AdminDashboard() {
       foodsApi.foods().then((r) => r.length),
       foodsApi.categories().then((r) => r.length),
       viewUsers ? progressApi.adminOverview() : Promise.resolve(null),
+      viewUsers ? notificationsApi.adminActivity() : Promise.resolve(null),
     ]);
-    return { stats, trainers, users, categories, videos: videos.length, minutes: videos.reduce((n, v) => n + v.durationMinutes, 0), foods, foodCategories, progress };
+    return { stats, trainers, users, categories, videos: videos.length, minutes: videos.reduce((n, v) => n + v.durationMinutes, 0), foods, foodCategories, progress, activity };
   }, `dashboard:admin:${viewUsers}`);
   const d = data.data;
 
@@ -80,6 +84,7 @@ export default function AdminDashboard() {
             {inviteTrainers && <Button p={p} small label="Invite trainer" icon="person-add-outline" onPress={() => go('/admin/invitations')} />}
             {viewUsers && <Button p={p} small kind="outline" label="Manage users" icon="people-outline" onPress={() => go('/admin/users')} />}
             {canActTrainer && <Button p={p} small kind="outline" label="Act as Trainer" icon="swap-horizontal-outline" onPress={() => void switchToTrainer()} />}
+            <NotificationBell p={p} />
           </Hero>
           {data.error && <Notice text={data.error} />}
 
@@ -196,6 +201,8 @@ export default function AdminDashboard() {
               </Panel>
             </View>
           </Grid>
+
+          {viewUsers && <AdminActivityPanel activity={d?.activity} />}
 
           {/* My access */}
           <Panel title="My access" icon="key-outline">

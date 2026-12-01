@@ -28,6 +28,7 @@ import { query, withTransaction } from '../db.js';
 import { ARCHIVED_MESSAGE, requireAuth, requireRole } from '../middleware/auth.js';
 import { userAccess, selfOrAdmin } from '../middleware/access.js';
 import { disconnectUser } from '../realtime.js';
+import { createNotification } from '../notifications.js';
 import {
   USER_COLUMNS, TRAINER_NAME_COLUMN, PERMISSIONS, toPublicUser, loadTestClients,
   canActAsTrainer, hasPermission, isAdminRole, normaliseWhatsapp,
@@ -215,9 +216,10 @@ userRouter.delete('/', selfOrAdmin, async (req, res) => {
 userRouter.put('/trainer', requireRole('admin'), async (req, res) => {
   if (req.targetUser.role !== 'client') throw badRequest('Only users can be assigned to a trainer.', 'not_a_user');
   const trainerId = req.body?.trainerId === null ? null : v.string(req.body?.trainerId, 'trainerId', { max: 128, allowEmpty: false });
+  let trainer = null;
   if (trainerId) {
-    const { rows } = await query('SELECT role, is_archived, permissions FROM users WHERE id = $1', [trainerId]);
-    const trainer = rows[0];
+    const { rows } = await query('SELECT id, display_name, email, role, is_archived, permissions FROM users WHERE id = $1', [trainerId]);
+    trainer = rows[0];
     if (!trainer || trainer.is_archived || !canActAsTrainer(trainer)) {
       throw badRequest('Choose an active trainer.', 'invalid_trainer');
     }
@@ -225,6 +227,28 @@ userRouter.put('/trainer', requireRole('admin'), async (req, res) => {
   const { rows } = await query(
     `UPDATE users SET trainer_id = $1 WHERE id = $2 RETURNING ${USER_COLUMNS}, ${TRAINER_NAME_COLUMN}`,
     [trainerId, req.targetUser.id]);
+  if (trainerId && trainerId !== req.targetUser.trainer_id) {
+    const tName = trainer.display_name || trainer.email || 'Your trainer';
+    const cName = req.targetUser.display_name || req.targetUser.email || 'A user';
+    await createNotification({
+      userId: req.targetUser.id,
+      type: 'trainer_assigned',
+      title: 'Trainer assigned',
+      body: `${tName} is now your assigned trainer.`,
+      link: '/home',
+      meta: { trainerId },
+    });
+    if (trainerId !== req.user.id) {
+      await createNotification({
+        userId: trainerId,
+        type: 'trainer_assigned',
+        title: 'New user assigned',
+        body: `${cName} has been assigned to you.`,
+        link: `/member/${req.targetUser.id}`,
+        meta: { clientId: req.targetUser.id },
+      });
+    }
+  }
   res.json({ user: toPublicUser(rows[0]) });
 });
 
@@ -378,6 +402,11 @@ userRouter.post('/fitness-profile/complete', selfOrAdmin, async (req, res) => {
     );
     const { rows: users } = await client.query(
       `UPDATE users SET profile_completed = true WHERE id = $1 RETURNING ${USER_COLUMNS}`, [req.targetUser.id]);
+    await client.query(
+      `UPDATE notifications SET is_read = true, read_at = COALESCE(read_at, now())
+       WHERE user_id = $1 AND type = 'profile_reminder' AND NOT is_read`,
+      [req.targetUser.id],
+    );
     return { user: users[0], fitness: rows[0].fitness };
   });
   res.json({

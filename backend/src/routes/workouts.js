@@ -23,6 +23,7 @@
 import { Router } from 'express';
 import { query, withTransaction } from '../db.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
+import { createNotification } from '../notifications.js';
 import { badRequest, conflict, forbidden, notFound } from '../errors.js';
 import { USER_COLUMNS, isStaffFor } from '../users/userModel.js';
 import * as v from '../validate.js';
@@ -407,6 +408,14 @@ workoutsRouter.post('/', requireRole('admin', 'trainer'), async (req, res) => {
   const note = b.note === undefined || b.note === null ? '' : v.string(b.note, 'Note', { max: 1000 });
   const items = await readWorkoutItems(b.items);
   const id = await withTransaction((client) => insertWorkout(client, { userId, sentBy: req.user.id, title, date, note, items }));
+  await createNotification({
+    userId,
+    type: 'workout_assigned',
+    title: `New workout: ${title}`,
+    body: `Scheduled for ${date} by ${req.user.display_name || 'your coach'}.`,
+    link: `/workout/${id}`,
+    meta: { workoutId: id, date },
+  });
   res.status(201).json({ workout: await loadWorkout(id) });
 });
 

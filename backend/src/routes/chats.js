@@ -17,8 +17,9 @@ import { query, withTransaction } from '../db.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
 import {
-  emitDeliveryForRows, emitToChat, isChatRecipientOnline, isUserOnline, markPendingDeliveredForUser,
+  emitDeliveryForRows, emitToChat, emitToUser, isChatRecipientOnline, isUserOnline, markPendingDeliveredForUser,
 } from '../realtime.js';
+import { createNotification, unreadNotificationsCount } from '../notifications.js';
 import { canActAsTrainer, hasPermission, isStaffFor } from '../users/userModel.js';
 import * as v from '../validate.js';
 
@@ -216,6 +217,20 @@ chatRouter.post('/messages', async (req, res) => {
 
   emitToChat(clientId, 'message:new', { clientId, message }, req.chatClient.trainer_id);
   emitToChat(clientId, 'chat:updated', { chat }, req.chatClient.trainer_id);
+
+  const msgRecipient = fromStaff ? clientId : req.chatClient.trainer_id;
+  if (msgRecipient && msgRecipient !== req.user.id) {
+    const senderLabel = req.user.display_name || (fromStaff ? 'Your coach' : req.chatClient.display_name || 'User');
+    await createNotification({
+      userId: msgRecipient,
+      type: 'message_received',
+      title: `New message from ${senderLabel}`,
+      body: lastMessage,
+      link: fromStaff ? '/chat/me' : `/chat/${clientId}`,
+      meta: { clientId, messageId: message.id, topic },
+    });
+  }
+
   res.status(201).json({ message, chat });
 });
 
@@ -235,11 +250,17 @@ chatRouter.post('/read', async (req, res) => {
     const { rows } = await client.query(
       `UPDATE chats SET ${asStaff ? 'unread_admin_count' : 'unread_client_count'} = 0
        WHERE client_id = $1 RETURNING *`, [clientId]);
+    await client.query(
+      `UPDATE notifications SET is_read = true, read_at = COALESCE(read_at, now())
+       WHERE user_id = $1 AND type = 'message_received' AND NOT is_read
+         AND ($2::boolean = false OR meta->>'clientId' = $3)`,
+      [req.user.id, asStaff, clientId]);
     return {
       chat: rows[0] ? toChat(rows[0]) : emptyChat(req.chatClient),
       readRows: r.rows,
     };
   });
+  emitToUser(req.user.id, 'notifications:unread', { unread: await unreadNotificationsCount(req.user.id) });
   if (readRows.length) {
     emitToChat(clientId, 'messages:read', {
       clientId,

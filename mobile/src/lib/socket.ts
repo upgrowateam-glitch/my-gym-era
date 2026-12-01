@@ -4,6 +4,7 @@
 import { io, type Socket } from 'socket.io-client';
 import { API_URL } from './api';
 import type { ChatMessage, ChatThread } from './chat';
+import type { AppNotification } from './notifications';
 
 export interface TypingEventPayload {
   clientId: string;
@@ -40,6 +41,8 @@ export interface ChatServerEvents {
   'messages:read': (payload: MessagesReadPayload) => void;
   'typing:update': (payload: TypingEventPayload) => void;
   'presence:update': (payload: PresenceEventPayload) => void;
+  'notification:new': (payload: { notification: AppNotification }) => void;
+  'notifications:unread': (payload: { unread: number }) => void;
   connect: () => void;
   disconnect: () => void;
 }
@@ -81,6 +84,8 @@ export function connectChatSocket(token: string | null) {
     'messages:read',
     'typing:update',
     'presence:update',
+    'notification:new',
+    'notifications:unread',
     'connect',
     'disconnect',
   ];

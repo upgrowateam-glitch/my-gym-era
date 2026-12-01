@@ -15,6 +15,8 @@
 //   chat:updated        { chat }
 //   typing:update       { clientId, userId, userName, role, isTyping }
 //   presence:update     { clientId, userId, role, online }
+//   notification:new    { notification }
+//   notifications:unread { unread }
 //
 // Client -> Server events:
 //   typing:start        { clientId }
@@ -249,6 +251,14 @@ export function attachRealtime(httpServer) {
   });
 
   return io;
+}
+
+/**
+ * Sends a real-time event directly to every active socket of one user.
+ */
+export function emitToUser(userId, event, payload) {
+  if (!io || !userId) return;
+  io.to(`user:${userId}`).emit(event, payload);
 }
 
 /**

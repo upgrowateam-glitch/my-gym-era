@@ -13,6 +13,8 @@ import { useApi } from '@/lib/useApi';
 import type { SuperOverview } from '@/lib/types';
 import { Badge, Button, Notice } from '@/components/ui/UI';
 import { useMasqueradeSwitch } from '@/components/staff/MasqueradeSwitch';
+import { NotificationBell } from '@/components/notifications/NotificationBell';
+import { AdminActivityPanel } from '@/components/staff/AdminActivityPanel';
 import {
   Bars, dashboardStyles, fmt, Grid, GREEN, Hero, plural, Kpi, KpiRow, LinkList, Loading, Mini, MiniRow, Muted, Panel,
   PersonRow, shortDate, SubHead, TrainerLoadRow, TWO_COLUMNS_MIN, WarnBox,
@@ -42,6 +44,7 @@ export default function SuperAdminDashboard() {
             <Button p={p} small label="Invite Admin" icon="person-add-outline" onPress={() => go('/super-admin/invitations')} />
             <Button p={p} small kind="outline" label="Manage users" icon="people-outline" onPress={() => usersTab('users')} />
             <Button p={p} small kind="outline" label="Act as Trainer" icon="swap-horizontal-outline" onPress={() => void switchToTrainer()} />
+            <NotificationBell p={p} />
           </Hero>
           {overview.error && <Notice text={overview.error} />}
 
@@ -158,6 +161,8 @@ export default function SuperAdminDashboard() {
             </Panel>
             </View>
           </Grid>
+
+          <AdminActivityPanel activity={d?.activity} />
         </View>
       </ScrollView>
     </SafeAreaView>

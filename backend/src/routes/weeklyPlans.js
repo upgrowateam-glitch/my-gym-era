@@ -21,6 +21,7 @@
 import { Router } from 'express';
 import { query, withTransaction } from '../db.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
+import { createNotification } from '../notifications.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
 import { isStaffFor } from '../users/userModel.js';
 import * as v from '../validate.js';
@@ -117,6 +118,14 @@ weeklyPlansRouter.post('/', requireRole('admin', 'trainer'), async (req, res) =>
   });
   const { rows } = await query(`${PLAN_SELECT} WHERE p.id = $1`, [id]);
   const { rows: count } = await query('SELECT count(*)::int AS n FROM workouts WHERE weekly_plan_id = $1', [id]);
+  await createNotification({
+    userId,
+    type: 'workout_assigned',
+    title: `New ${weeks}-week workout plan: ${title}`,
+    body: `Starts ${startDate} (${count[0].n} workout days) · sent by ${req.user.display_name || 'your coach'}.`,
+    link: '/wellness?tab=workouts',
+    meta: { weeklyPlanId: id, startDate, weeks },
+  });
   res.status(201).json({ plan: toPlan(rows[0]), workoutsCreated: count[0].n });
 });
 

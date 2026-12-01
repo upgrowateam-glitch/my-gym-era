@@ -15,6 +15,7 @@ import { useApi } from '@/lib/useApi';
 import type { TrainerUser } from '@/lib/types';
 import { Button, Notice } from '@/components/ui/UI';
 import { useMasqueradeSwitch } from '@/components/staff/MasqueradeSwitch';
+import { NotificationBell } from '@/components/notifications/NotificationBell';
 import {
   AMBER, dashboardStyles, fmt, Grid, Hero, Kpi, KpiRow, Loading, Muted, Panel, PersonRow, plural, shortDate,
   TWO_COLUMNS_MIN, Mini, MiniRow,
@@ -64,6 +65,7 @@ export default function TrainerDashboard() {
               <Button p={p} small kind="outline" label={`Switch to ${adminLabel}`} icon="shield-checkmark-outline"
                 onPress={() => void switchToAdmin()} />
             )}
+            <NotificationBell p={p} />
           </Hero>
           {data.error && <Notice text={data.error} />}
 

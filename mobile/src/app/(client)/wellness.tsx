@@ -4,7 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useApi } from '@/lib/useApi';
 import { workouts } from '@/lib/workouts';
 import { plansApi } from '@/lib/nutrition';
-import { ChatHeaderButton } from '@/components/chat/ChatHeaderButton';
+import { ClientHeaderActions } from '@/components/notifications/NotificationBell';
 import { UserNutritionSection, UserWorkoutsSection } from '@/components/wellness/UserWellness';
 import { Chips, Page } from '@/components/ui/UI';
 import { USER as p } from '@/theme/palettes';
@@ -24,7 +24,7 @@ export default function UserWellness() {
       p={p}
       kicker="SHAMFIT"
       title="Wellness"
-      right={<ChatHeaderButton p={p} />}
+      right={<ClientHeaderActions p={p} />}
       onRefresh={() => { void activeFeed.reload(); }}
       refreshing={activeFeed.loading && !!activeFeed.data}
     >
