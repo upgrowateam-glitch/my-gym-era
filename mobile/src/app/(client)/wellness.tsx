@@ -33,8 +33,8 @@ export default function UserWellness() {
         value={tab}
         onChange={(next) => router.setParams({ tab: next })}
         options={[
-          { value: 'workouts', label: '🏋️ Workouts' },
-          { value: 'nutrition', label: '🥗 Nutrition' },
+          { value: 'workouts', label: 'Workouts', icon: 'barbell-outline' },
+          { value: 'nutrition', label: 'Nutrition', icon: 'nutrition-outline' },
         ]}
       />
       {tab === 'workouts'

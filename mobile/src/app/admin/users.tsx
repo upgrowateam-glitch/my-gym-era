@@ -35,8 +35,8 @@ export default function AdminUsers() {
             router.setParams({ tab: next });
           }}
           options={[
-            { value: 'users', label: '👥 Users' },
-            { value: 'trainers', label: '🏋️ Trainers' },
+            { value: 'users', label: 'Users', icon: 'people-outline' },
+            { value: 'trainers', label: 'Trainers', icon: 'barbell-outline' },
           ]}
         />
       )}

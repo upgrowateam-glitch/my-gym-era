@@ -163,16 +163,22 @@ export function ToggleRow({ p, title, detail, value, onChange, disabled }: {
 
 /** Horizontal choice chips (filters, expiry days…). */
 export function Chips<T extends string | number>({ p, options, value, onChange }: {
-  p: Palette; options: { value: T; label: string }[]; value: T; onChange: (v: T) => void;
+  p: Palette; options: { value: T; label: string; icon?: IconName }[]; value: T; onChange: (v: T) => void;
 }) {
   return (
     <View style={styles.chips}>
       {options.map((o) => {
         const sel = o.value === value;
+        const fg = sel ? p.accent : p.text;
         return (
           <Pressable key={String(o.value)} onPress={() => onChange(o.value)}
-            style={[styles.chip, { borderColor: sel ? p.accent : p.border, backgroundColor: sel ? p.accent + '22' : p.elevated }]}>
-            <Text style={[styles.chipText, { color: sel ? p.accent : p.text }]}>{o.label}</Text>
+            style={[
+              styles.chip,
+              o.icon && { flexDirection: 'row', alignItems: 'center', gap: 6 },
+              { borderColor: sel ? p.accent : p.border, backgroundColor: sel ? p.accent + '22' : p.elevated },
+            ]}>
+            {o.icon && <Ionicons name={o.icon} size={15} color={fg} />}
+            <Text style={[styles.chipText, { color: fg }]}>{o.label}</Text>
           </Pressable>
         );
       })}

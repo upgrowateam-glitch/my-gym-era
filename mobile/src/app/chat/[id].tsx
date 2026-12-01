@@ -21,7 +21,7 @@ import {
 import { emitTyping, subscribeChatEvent } from '@/lib/socket';
 import { FeedbackPanel } from '@/components/chat/FeedbackPanel';
 import { RequireRole } from '@/components/RequireRole';
-import { Chips, Notice } from '@/components/ui/UI';
+import { Avatar, Chips, Notice } from '@/components/ui/UI';
 import { Loading } from '@/components/staff/DashboardUI';
 import { SUPER as p } from '@/theme/palettes';
 
@@ -74,9 +74,12 @@ function ChatScreen({ id, initialTopic, initialTab }: {
   const targetUserId = isClient ? 'me' : id;
   const resolvedClientId = isClient ? (user?.uid ?? '') : id;
 
-  const [tab, setTab] = useState<'chat' | 'feedback'>(initialTab);
+  const tab = initialTab;
   const [filterTopic, setFilterTopic] = useState<'all' | ChatTopic>('all');
   const [composeTopic, setComposeTopic] = useState<ChatTopic>(initialTopic);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [topicPickerOpen, setTopicPickerOpen] = useState(false);
   const [chatName, setChatName] = useState('');
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
   const [text, setText] = useState('');
@@ -370,8 +373,23 @@ function ChatScreen({ id, initialTopic, initialTab }: {
   };
 
   const title = isClient
-    ? (user?.trainerName ? `Coach · ${user.trainerName}` : 'Coach Chat & Feedback')
+    ? (user?.trainerName || 'Coach')
     : (chatName || 'User Chat');
+
+  const trimmedQuery = searchQuery.trim().toLowerCase();
+  const visibleMessages = trimmedQuery
+    ? (messages ?? []).filter((m) => m.text.toLowerCase().includes(trimmedQuery))
+    : messages;
+
+  const toggleSearch = () => {
+    if (searchOpen) {
+      setSearchOpen(false);
+      setSearchQuery('');
+      setFilterTopic('all');
+    } else {
+      setSearchOpen(true);
+    }
+  };
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: p.bg }} edges={['top', 'left', 'right']}>
@@ -389,37 +407,83 @@ function ChatScreen({ id, initialTopic, initialTab }: {
       >
       <KeyboardAvoidingView style={{ flex: 1, width: '100%', maxWidth: 860, alignSelf: 'center' }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        {/* Header */}
-        <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 10, gap: 10, borderBottomWidth: 1, borderBottomColor: p.border }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <Pressable onPress={back} hitSlop={10} accessibilityRole="button"
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <Ionicons name="chevron-back" size={22} color={p.accent} />
-              <Text style={{ color: p.accent, fontWeight: '700', fontSize: 14.5 }}>Back</Text>
+        {/* Header (clean WhatsApp-style single bar + expandable Search/Filter drawer) */}
+        <View style={{ paddingHorizontal: 14, paddingVertical: 10, gap: 10, borderBottomWidth: 1, borderBottomColor: p.border, backgroundColor: p.card }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <Pressable onPress={back} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back"
+              style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 4, paddingRight: 2 }}>
+              <Ionicons name="chevron-back" size={24} color={p.accent} />
             </Pressable>
+            <Avatar p={p} name={title} size={38} />
             <View style={{ flex: 1 }}>
-              <Text style={{ color: p.text, fontSize: 17, fontWeight: '800' }} numberOfLines={1}>{title}</Text>
-              <Text style={{ color: otherOnline ? TYPING_GREEN : p.textSecondary, fontSize: 12, fontWeight: otherOnline ? '700' : '400' }}>
-                {otherOnline
+              <Text style={{ color: p.text, fontSize: 16.5, fontWeight: '800' }} numberOfLines={1}>{title}</Text>
+              <Text style={{
+                color: tab === 'chat' && otherOnline ? TYPING_GREEN : p.textSecondary,
+                fontSize: 12,
+                fontWeight: tab === 'chat' && otherOnline ? '700' : '400',
+              }}>
+                {tab === 'feedback'
+                  ? 'Feedback & History'
+                  : otherOnline
                   ? 'Online'
-                  : (isClient ? 'Workout doubts, diet doubts & feedback' : 'Private coaching messages & feedback')}
+                  : (isClient ? 'Coach' : 'Assigned user')}
               </Text>
             </View>
+            {tab === 'chat' && (
+              <Pressable
+                onPress={toggleSearch}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Search & filter messages"
+                style={({ pressed }) => ({
+                  width: 38,
+                  height: 38,
+                  borderRadius: 19,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: searchOpen || filterTopic !== 'all' ? p.accent + '22' : 'transparent',
+                  opacity: pressed ? 0.75 : 1,
+                })}
+              >
+                <Ionicons
+                  name={searchOpen ? 'close' : 'search-outline'}
+                  size={21}
+                  color={searchOpen || filterTopic !== 'all' ? p.accent : p.text}
+                />
+              </Pressable>
+            )}
           </View>
-          <Chips p={p} value={tab} onChange={(nextTab) => {
-            if (nextTab !== 'chat') stopTypingNow();
-            setTab(nextTab);
-          }} options={[
-            { value: 'chat', label: '💬 Messages & Doubts' },
-            { value: 'feedback', label: '⭐ Feedback & History' },
-          ]} />
-          {tab === 'chat' && (
-            <Chips p={p} value={filterTopic} onChange={setFilterTopic} options={[
-              { value: 'all', label: 'All' },
-              { value: 'workout', label: 'Workout doubts' },
-              { value: 'diet', label: 'Diet doubts' },
-              { value: 'general', label: 'General' },
-            ]} />
+
+          {tab === 'chat' && searchOpen && (
+            <View style={{ gap: 8, paddingTop: 2 }}>
+              <View style={{
+                flexDirection: 'row', alignItems: 'center', gap: 8,
+                paddingHorizontal: 12, height: 40, borderRadius: 12,
+                backgroundColor: p.bg, borderWidth: 1, borderColor: p.border,
+              }}>
+                <Ionicons name="search-outline" size={16} color={p.textSecondary} />
+                <TextInput
+                  value={searchQuery}
+                  onChangeText={setSearchQuery}
+                  placeholder="Search messages..."
+                  placeholderTextColor={p.textSecondary + '99'}
+                  selectionColor={p.accent}
+                  autoFocus
+                  style={{ flex: 1, color: p.text, fontSize: 14, outlineStyle: 'none' } as never}
+                />
+                {searchQuery.length > 0 && (
+                  <Pressable onPress={() => setSearchQuery('')} hitSlop={8}>
+                    <Ionicons name="close-circle" size={17} color={p.textSecondary} />
+                  </Pressable>
+                )}
+              </View>
+              <Chips p={p} value={filterTopic} onChange={setFilterTopic} options={[
+                { value: 'all', label: 'All' },
+                { value: 'workout', label: 'Workout doubts' },
+                { value: 'diet', label: 'Diet doubts' },
+                { value: 'general', label: 'General' },
+              ]} />
+            </View>
           )}
         </View>
 
@@ -437,53 +501,58 @@ function ChatScreen({ id, initialTopic, initialTab }: {
           </ScrollView>
         ) : (
           <>
-            <ScrollView ref={scroller} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 10 }}
+            <ScrollView ref={scroller} style={{ flex: 1, backgroundColor: '#0A0B0D' }}
+              contentContainerStyle={{ padding: 14, gap: 8 }}
               keyboardShouldPersistTaps="handled"
               onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: false })}>
-              {!messages && !error && <Loading />}
-              {messages && messages.length === 0 && !otherTyping && (
+              {!visibleMessages && !error && <Loading />}
+              {visibleMessages && visibleMessages.length === 0 && !otherTyping && (
                 <View style={{ paddingVertical: 40, alignItems: 'center', gap: 8 }}>
                   <Ionicons name="chatbubbles-outline" size={34} color={p.textSecondary} />
                   <Text style={{ color: p.textSecondary, textAlign: 'center', maxWidth: 320 }}>
-                    {isClient
-                      ? 'Ask a workout doubt, diet doubt, or send a quick message to your trainer.'
-                      : 'No messages yet. Send a check-in or reply to your user below.'}
+                    {trimmedQuery || filterTopic !== 'all'
+                      ? 'No matching messages.'
+                      : isClient
+                      ? 'Say hi or ask your trainer a workout or diet doubt below.'
+                      : 'No messages yet. Send a message below.'}
                   </Text>
                 </View>
               )}
-              {messages?.map((m) => {
+              {visibleMessages?.map((m) => {
                 const mine = isClient ? m.senderRole === 'client' : m.senderRole !== 'client';
                 const topicColor = TOPIC_COLORS[m.topic] ?? p.textSecondary;
                 const status = messageStatus(m);
                 return (
-                  <View key={m.id} style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '82%', gap: 4 }}>
-                    <View style={{
-                      padding: 12, borderRadius: 16, borderWidth: 1, gap: 6,
-                      backgroundColor: mine ? p.accent + '22' : p.card,
-                      borderColor: mine ? p.accent + '66' : p.border,
-                    }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        <Text style={{ color: p.textSecondary, fontSize: 11, fontWeight: '700' }}>
-                          {mine ? 'You' : (m.senderName || (m.senderRole === 'client' ? (chatName || 'User') : 'Coach'))}
+                  <View key={m.id} style={{
+                    alignSelf: mine ? 'flex-end' : 'flex-start',
+                    maxWidth: '82%',
+                    paddingHorizontal: 12,
+                    paddingTop: 8,
+                    paddingBottom: 6,
+                    borderRadius: 16,
+                    borderBottomRightRadius: mine ? 4 : 16,
+                    borderBottomLeftRadius: mine ? 16 : 4,
+                    borderWidth: 1,
+                    gap: 4,
+                    backgroundColor: mine ? '#241E14' : p.card,
+                    borderColor: mine ? p.accent + '44' : p.border,
+                  }}>
+                    {m.topic !== 'general' && (
+                      <View style={{
+                        alignSelf: 'flex-start', paddingHorizontal: 7, paddingVertical: 1,
+                        borderRadius: 999, backgroundColor: topicColor + '26',
+                      }}>
+                        <Text style={{ color: topicColor, fontSize: 10, fontWeight: '800' }}>
+                          {m.topic === 'workout' ? 'Workout doubt' : 'Diet doubt'}
                         </Text>
-                        {m.topic !== 'general' && (
-                          <View style={{ paddingHorizontal: 7, paddingVertical: 1, borderRadius: 999, backgroundColor: topicColor + '26' }}>
-                            <Text style={{ color: topicColor, fontSize: 10.5, fontWeight: '800' }}>
-                              {m.topic === 'workout' ? 'Workout doubt' : 'Diet doubt'}
-                            </Text>
-                          </View>
-                        )}
                       </View>
-                      {m.imageUrl && (
-                        <Image source={{ uri: m.imageUrl }} style={{ width: 210, height: 170, borderRadius: 10 }}
-                          contentFit="cover" cachePolicy="memory-disk" />
-                      )}
-                      {m.text ? <Text style={{ color: p.text, fontSize: 14.5, lineHeight: 20 }}>{m.text}</Text> : null}
-                    </View>
-                    <View style={{
-                      flexDirection: 'row', alignItems: 'center', gap: 4,
-                      alignSelf: mine ? 'flex-end' : 'flex-start', paddingHorizontal: 4,
-                    }}>
+                    )}
+                    {m.imageUrl && (
+                      <Image source={{ uri: m.imageUrl }} style={{ width: 210, height: 170, borderRadius: 10 }}
+                        contentFit="cover" cachePolicy="memory-disk" />
+                    )}
+                    {m.text ? <Text style={{ color: p.text, fontSize: 15, lineHeight: 20 }}>{m.text}</Text> : null}
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-end', marginTop: 1 }}>
                       <Text style={{ color: p.textSecondary, fontSize: 10.5 }}>
                         {new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                       </Text>
@@ -496,7 +565,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
               {otherTyping && (
                 <View style={{ alignSelf: 'flex-start', maxWidth: '72%' }}>
                   <View style={{
-                    paddingHorizontal: 14, paddingVertical: 10, borderRadius: 16, borderWidth: 1,
+                    paddingHorizontal: 14, paddingVertical: 10, borderRadius: 16, borderBottomLeftRadius: 4, borderWidth: 1,
                     backgroundColor: p.card, borderColor: TYPING_GREEN + '66',
                     flexDirection: 'row', alignItems: 'center', gap: 6,
                   }}>
@@ -507,53 +576,92 @@ function ChatScreen({ id, initialTopic, initialTab }: {
               )}
             </ScrollView>
 
-            {/* Composer */}
-            <View style={{ padding: 12, gap: 8, borderTopWidth: 1, borderTopColor: p.border, backgroundColor: p.card }}>
-              <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
-                {CHAT_TOPICS.map((t) => {
-                  const on = composeTopic === t.value;
-                  const tc = TOPIC_COLORS[t.value];
-                  return (
-                    <Pressable key={t.value} onPress={() => setComposeTopic(t.value)}
-                      style={{
-                        paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1,
-                        borderColor: on ? tc : p.border, backgroundColor: on ? tc + '24' : p.elevated,
-                      }}>
-                      <Text style={{ color: on ? tc : p.textSecondary, fontSize: 12, fontWeight: '700' }}>{t.label}</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <Pressable onPress={() => void sendImage()} disabled={uploading} hitSlop={6} accessibilityLabel="Send photo"
-                  style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: p.elevated }}>
-                  <Ionicons name={uploading ? 'cloud-upload-outline' : 'image-outline'} size={20} color={p.accent} />
-                </Pressable>
-                <TextInput
-                  value={text}
-                  onChangeText={handleTextChange}
-                  onBlur={stopTypingNow}
-                  placeholder={composeTopic === 'workout'
-                    ? 'Ask or reply about this workout...'
-                    : composeTopic === 'diet'
-                    ? 'Ask or reply about this diet...'
-                    : 'Write a message...'}
-                  placeholderTextColor={p.textSecondary + '99'}
-                  selectionColor={p.accent}
-                  multiline
-                  maxLength={2000}
-                  onFocus={() => requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: true }))}
-                  style={{
-                    flex: 1, color: p.text, fontSize: 14.5, maxHeight: 100, paddingHorizontal: 12, paddingVertical: 9,
-                    borderRadius: 14, borderWidth: 1, borderColor: p.border, backgroundColor: p.bg, outlineStyle: 'none',
-                  } as never}
-                />
+            {/* WhatsApp-style sleek pill composer */}
+            <View style={{ paddingHorizontal: 10, paddingVertical: 8, gap: 6, backgroundColor: '#0A0B0D' }}>
+              {topicPickerOpen && (
+                <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', paddingHorizontal: 4 }}>
+                  {CHAT_TOPICS.map((t) => {
+                    const on = composeTopic === t.value;
+                    const tc = TOPIC_COLORS[t.value];
+                    return (
+                      <Pressable key={t.value} onPress={() => { setComposeTopic(t.value); setTopicPickerOpen(false); }}
+                        style={{
+                          paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1,
+                          borderColor: on ? tc : p.border, backgroundColor: on ? tc + '24' : p.card,
+                        }}>
+                        <Text style={{ color: on ? tc : p.textSecondary, fontSize: 12, fontWeight: '700' }}>{t.label}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              )}
+              <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
+                <View style={{
+                  flex: 1, flexDirection: 'row', alignItems: 'center', gap: 4,
+                  backgroundColor: p.card, borderRadius: 24, borderWidth: 1, borderColor: p.border,
+                  paddingHorizontal: 8, paddingVertical: 4, minHeight: 46,
+                }}>
+                  <Pressable onPress={() => void sendImage()} disabled={uploading} hitSlop={6} accessibilityLabel="Send photo"
+                    style={{ width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' }}>
+                    <Ionicons name={uploading ? 'cloud-upload-outline' : 'attach-outline'} size={22} color={p.textSecondary} />
+                  </Pressable>
+                  <TextInput
+                    value={text}
+                    onChangeText={handleTextChange}
+                    onBlur={stopTypingNow}
+                    placeholder={composeTopic === 'workout'
+                      ? 'Ask or reply about workout...'
+                      : composeTopic === 'diet'
+                      ? 'Ask or reply about diet...'
+                      : 'Type a message'}
+                    placeholderTextColor={p.textSecondary + '99'}
+                    selectionColor={p.accent}
+                    multiline
+                    maxLength={2000}
+                    returnKeyType="send"
+                    submitBehavior="submit"
+                    onSubmitEditing={() => void sendText()}
+                    onKeyPress={(e) => {
+                      if (Platform.OS === 'web') {
+                        const ne = e.nativeEvent as { key?: string; shiftKey?: boolean };
+                        if (ne.key === 'Enter' && !ne.shiftKey) {
+                          e.preventDefault?.();
+                          void sendText();
+                        }
+                      }
+                    }}
+                    onFocus={() => requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: true }))}
+                    style={{
+                      flex: 1, color: p.text, fontSize: 15, maxHeight: 110, paddingHorizontal: 6, paddingVertical: 8,
+                      outlineStyle: 'none',
+                    } as never}
+                  />
+                  <Pressable onPress={() => setTopicPickerOpen((o) => !o)} hitSlop={6} accessibilityLabel="Message tag"
+                    style={{
+                      flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 5,
+                      borderRadius: 14, backgroundColor: composeTopic !== 'general' ? TOPIC_COLORS[composeTopic] + '24' : 'transparent',
+                    }}>
+                    <Ionicons
+                      name="pricetag-outline"
+                      size={16}
+                      color={composeTopic !== 'general' ? TOPIC_COLORS[composeTopic] : p.textSecondary}
+                    />
+                    {composeTopic !== 'general' && (
+                      <Text style={{ color: TOPIC_COLORS[composeTopic], fontSize: 11, fontWeight: '800' }}>
+                        {composeTopic === 'workout' ? 'Workout' : 'Diet'}
+                      </Text>
+                    )}
+                  </Pressable>
+                </View>
                 <Pressable onPress={() => void sendText()} disabled={sending || !text.trim()} accessibilityRole="button"
                   style={{
-                    width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center',
-                    backgroundColor: text.trim() ? p.accent : p.elevated, opacity: sending ? 0.6 : 1,
+                    width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center',
+                    backgroundColor: text.trim() ? p.accent : p.card,
+                    borderWidth: text.trim() ? 0 : 1,
+                    borderColor: p.border,
+                    opacity: sending ? 0.6 : 1,
                   }}>
-                  <Ionicons name="send" size={18} color={text.trim() ? p.onAccent : p.textSecondary} />
+                  <Ionicons name="send" size={19} color={text.trim() ? p.onAccent : p.textSecondary} />
                 </Pressable>
               </View>
             </View>

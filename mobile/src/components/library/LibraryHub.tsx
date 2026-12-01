@@ -33,7 +33,8 @@ export function LibraryHub({ p, canEdit, canSend }: { p: Palette; canEdit: boole
   return (
     <View style={{ gap: 16 }}>
       <Chips p={p} value={section} onChange={select} options={[
-        { value: 'videos', label: '🎬  Workout videos' }, { value: 'foods', label: '🥗  Foods & nutrition' },
+        { value: 'videos', label: 'Workout videos', icon: 'film-outline' },
+        { value: 'foods', label: 'Foods & nutrition', icon: 'nutrition-outline' },
       ]} />
       {visited.videos && (
         <View style={{ display: section === 'videos' ? 'flex' : 'none' }}>
