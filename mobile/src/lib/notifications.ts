@@ -87,6 +87,10 @@ export const notificationsApi = {
     return res;
   },
   adminActivity: () => api.get<AdminActivityOverview>('/api/admin/activity'),
+  registerPushToken: (token: string, platform: string) =>
+    api.post<{ ok: boolean }>('/api/notifications/push-token', { token, platform }),
+  unregisterPushToken: (token?: string) =>
+    api.delete<{ ok: boolean }>('/api/notifications/push-token', token ? { token } : undefined),
 };
 
 /** Live unread notifications counter kept in sync via REST and Socket.IO. */

@@ -1,5 +1,5 @@
-// Phase 10: In-app notifications service + automatic smart reminders
-// (daily workout reminder and incomplete profile reminder).
+// Phase 10: In-app notifications service, Expo Push delivery with sound
+// (visible outside the app when closed/backgrounded), and smart reminders.
 
 import { query } from './db.js';
 import { emitToUser } from './realtime.js';
@@ -12,6 +12,28 @@ export const NOTIFICATION_TYPES = [
   'workout_reminder',
   'profile_reminder',
 ];
+
+const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
+
+async function defaultPushSender(messages) {
+  const res = await fetch(EXPO_PUSH_URL, {
+    method: 'POST',
+    headers: {
+      accept: 'application/json',
+      'accept-encoding': 'gzip, deflate',
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(messages),
+  });
+  if (!res.ok) return [];
+  const data = await res.json().catch(() => null);
+  return Array.isArray(data?.data) ? data.data : [];
+}
+
+let pushSender = defaultPushSender;
+export function setPushSender(fn) {
+  pushSender = fn ?? defaultPushSender;
+}
 
 export const toNotification = (r) => ({
   id: r.id,
@@ -34,10 +56,37 @@ export async function unreadNotificationsCount(userId) {
   return rows[0].n;
 }
 
+export async function dispatchPushForNotification(userId, notification, unread) {
+  const { rows } = await query('SELECT token FROM push_tokens WHERE user_id = $1', [userId]);
+  if (!rows.length) return;
+  const channelId = notification.type === 'message_received' ? 'messages' : 'alerts';
+  const payloads = rows.map((r) => ({
+    to: r.token,
+    title: notification.title,
+    body: notification.body || notification.title,
+    sound: 'default',
+    priority: 'high',
+    channelId,
+    badge: unread,
+    data: {
+      notificationId: notification.id,
+      type: notification.type,
+      link: notification.link,
+      ...notification.meta,
+    },
+  }));
+  const tickets = await pushSender(payloads).catch(() => []);
+  for (let i = 0; i < tickets.length; i++) {
+    if (tickets[i]?.details?.error === 'DeviceNotRegistered') {
+      await query('DELETE FROM push_tokens WHERE token = $1', [payloads[i].to]).catch(() => {});
+    }
+  }
+}
+
 /**
- * Persists a notification (deduplicated if `dedupKey` is supplied) and pushes
- * real-time Socket.IO events (`notification:new` + `notifications:unread`) to
- * the recipient. Never throws on side-effect delivery failure.
+ * Persists a notification (deduplicated if `dedupKey` is supplied), pushes
+ * real-time Socket.IO events, and dispatches OS push notifications (with sound)
+ * to all registered devices for that user.
  */
 export async function createNotification({
   userId,
@@ -58,9 +107,10 @@ export async function createNotification({
   );
   if (!rows[0]) return null;
   const notification = toNotification(rows[0]);
-  emitToUser(userId, 'notification:new', { notification });
   const unread = await unreadNotificationsCount(userId);
+  emitToUser(userId, 'notification:new', { notification });
   emitToUser(userId, 'notifications:unread', { unread });
+  void dispatchPushForNotification(userId, notification, unread).catch(() => {});
   return notification;
 }
 
@@ -123,4 +173,24 @@ export async function ensureSmartReminders(user) {
       [user.id],
     );
   }
+}
+
+export async function runSmartReminderSweep() {
+  const { rows } = await query(
+    `SELECT DISTINCT u.id, u.role, u.profile_completed, u.is_archived
+     FROM users u
+     JOIN push_tokens pt ON pt.user_id = u.id
+     WHERE u.role = 'client' AND NOT u.is_archived`,
+  );
+  for (const user of rows) {
+    await ensureSmartReminders(user).catch(() => {});
+  }
+}
+
+export function startReminderSweeper(intervalMs = 30 * 60 * 1000) {
+  const timer = setInterval(() => {
+    void runSmartReminderSweep().catch(() => {});
+  }, intervalMs);
+  timer.unref();
+  return () => clearInterval(timer);
 }

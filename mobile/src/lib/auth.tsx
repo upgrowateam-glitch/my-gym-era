@@ -6,6 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AppState, Platform } from 'react-native';
 import { api, ApiError, setAuthToken, setSessionInvalidHandler, type SessionInvalidReason } from './api';
 import { connectChatSocket, disconnectChatSocket, ensureChatSocketConnected } from './socket';
+import { unregisterDevicePushToken } from './pushNotifications';
 import { getItem, removeItem, setItem } from './storage';
 import { invalidateApiCache } from './useApi';
 import type { Role, Session, User } from './types';
@@ -212,6 +213,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     async logout() {
       setNotice(null);
+      await unregisterDevicePushToken();
       await clearSession();
     },
     refresh,

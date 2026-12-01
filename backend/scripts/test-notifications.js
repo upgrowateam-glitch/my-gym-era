@@ -8,6 +8,7 @@ import http from 'node:http';
 import { io as connect } from 'socket.io-client';
 import { createApp } from '../src/app.js';
 import { attachRealtime, closeRealtime } from '../src/realtime.js';
+import { setPushSender } from '../src/notifications.js';
 import { query, closePool } from '../src/db.js';
 import { createTestUser, TEST_PASSWORD } from './lib/test-users.js';
 
@@ -224,6 +225,46 @@ async function run() {
   const ov = await api('GET', '/api/admin/overview', { token: superAdmin.token });
   check('super admin /api/admin/overview includes activity overview',
     ov.status === 200 && ov.data.activity?.summary?.workoutsSent7d >= 1, ov.data?.activity);
+
+  // ── 5. Device Push Tokens & Expo Push dispatch with sound ─────────────────
+  console.log('Push notifications outside app');
+  const pushedBatches = [];
+  setPushSender(async (messages) => {
+    pushedBatches.push(...messages);
+    return messages.map(() => ({ status: 'ok' }));
+  });
+
+  const badTok = await api('POST', '/api/notifications/push-token', {
+    token: userA.token, body: { token: 'invalid-token', platform: 'android' },
+  });
+  check('invalid push token rejected → 400', badTok.status === 400, badTok);
+
+  const sampleToken = `ExponentPushToken[test-${Date.now()}]`;
+  const regTok = await api('POST', '/api/notifications/push-token', {
+    token: userA.token, body: { token: sampleToken, platform: 'android' },
+  });
+  check('valid Expo push token saved', regTok.status === 200, regTok);
+
+  await api('POST', `/api/chats/${userA.id}/messages`, {
+    token: trainerA.token, body: { text: 'Push chime check!', topic: 'general' },
+  });
+  await wait(80);
+  check('message triggers Expo Push payload with sound=default and channelId=messages',
+    pushedBatches.some((m) => m.to === sampleToken && m.sound === 'default' && m.channelId === 'messages'
+      && m.priority === 'high' && m.body === 'Push chime check!'),
+    pushedBatches);
+
+  const delTok = await api('DELETE', '/api/notifications/push-token', {
+    token: userA.token, body: { token: sampleToken },
+  });
+  check('push token removed on logout', delTok.status === 200);
+  pushedBatches.length = 0;
+  await api('POST', `/api/chats/${userA.id}/messages`, {
+    token: trainerA.token, body: { text: 'After logout', topic: 'general' },
+  });
+  await wait(80);
+  check('logged-out token receives no more push alerts', pushedBatches.length === 0, pushedBatches);
+  setPushSender(null);
 }
 
 const server = http.createServer(createApp());
