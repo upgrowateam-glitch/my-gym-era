@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
-  AppState, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View,
+  AppState, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, Text, TextInput, View,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
@@ -19,6 +19,7 @@ import {
   uploadChatImage, type ChatMessage, type ChatTopic, type MessageStatus,
 } from '@/lib/chat';
 import { emitTyping, subscribeChatEvent } from '@/lib/socket';
+import { ask, confirm } from '@/lib/confirm';
 import { FeedbackPanel } from '@/components/chat/FeedbackPanel';
 import { RequireRole } from '@/components/RequireRole';
 import { Avatar, Chips, Notice } from '@/components/ui/UI';
@@ -87,6 +88,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [otherOnline, setOtherOnline] = useState(false);
+  const [contact, setContact] = useState<{ name: string; phone: string | null } | null>(null);
   const [otherTyping, setOtherTyping] = useState(false);
 
   const insets = useSafeAreaInsets();
@@ -180,6 +182,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
         if (cancelled) return;
         setChatName(thread.clientName);
         setOtherOnline(Boolean(thread.otherOnline));
+        setContact(thread.contact ?? null);
         const pendingHere = queued
           .filter((q) => q.targetUserId === targetUserId && (!topicFilter || q.topic === topicFilter))
           .map(queuedToChatMessage);
@@ -381,6 +384,32 @@ function ChatScreen({ id, initialTopic, initialTab }: {
     ? (messages ?? []).filter((m) => m.text.toLowerCase().includes(trimmedQuery))
     : messages;
 
+  // Call button: opens the phone's own dialer (normal call) or WhatsApp with
+  // the other person's saved number. No number saved → explain how to add one.
+  const callOther = async () => {
+    const who = contact?.name || title;
+    const phone = contact?.phone?.trim();
+    if (!phone) {
+      await confirm('No phone number',
+        isClient
+          ? `${who} hasn't added a phone number yet. You can still message them here.`
+          : `${who} hasn't added a phone number yet. They can add it in My profile → WhatsApp number. Tip: add your own number there too, so your users can call you.`,
+        'OK', { hideCancel: true, icon: 'call-outline' });
+      return;
+    }
+    const digits = phone.replace(/[^\d+]/g, '');
+    const choice = await ask(`Call ${who}`, `${phone}\n\nPhone call uses your normal phone line. WhatsApp opens their chat, where you can tap the call icon.`,
+      'Phone call', { tone: 'gold', altLabel: 'WhatsApp', altTone: 'whatsapp', icon: 'call-outline' });
+    if (choice === 'cancel') return;
+    const url = choice === 'ok' ? `tel:${digits}` : `https://wa.me/${digits.replace(/^\+/, '')}`;
+    try {
+      await Linking.openURL(url);
+    } catch {
+      await confirm('Could not open', choice === 'ok' ? 'This device cannot make phone calls.' : 'Could not open WhatsApp. Is it installed?',
+        'OK', { hideCancel: true });
+    }
+  };
+
   const toggleSearch = () => {
     if (searchOpen) {
       setSearchOpen(false);
@@ -429,6 +458,18 @@ function ChatScreen({ id, initialTopic, initialTab }: {
                   : (isClient ? 'Coach' : 'Assigned user')}
               </Text>
             </View>
+            <Pressable
+              onPress={() => { void callOther(); }}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={`Call ${contact?.name || title}`}
+              style={({ pressed }) => ({
+                width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center',
+                opacity: pressed ? 0.75 : 1,
+              })}
+            >
+              <Ionicons name="call-outline" size={20} color={p.text} />
+            </Pressable>
             {tab === 'chat' && (
               <Pressable
                 onPress={toggleSearch}

@@ -33,6 +33,8 @@ export interface ChatThread {
   unreadAdminCount: number;
   unreadClientCount: number;
   otherOnline?: boolean;
+  /** Who the call button rings (their saved phone / WhatsApp number, or null). */
+  contact?: { name: string; phone: string | null };
 }
 
 export type MessageStatus = 'pending' | 'sent' | 'delivered' | 'read';
