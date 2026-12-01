@@ -3,7 +3,7 @@
     "name": "ShamFit",
     "slug": "my-gym-era",
     "scheme": "mygymera",
-    "version": "1.0.3",
+    "version": "1.0.4",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -14,9 +14,9 @@
     },
     "android": {
       "package": "com.mygymera.app",
-      "versionCode": 4,
+      "versionCode": 5,
       "adaptiveIcon": {
-        "backgroundColor": "#202020",
+        "backgroundColor": "#121312",
         "foregroundImage": "./assets/android-icon-foreground.png"
       },
       "predictiveBackGestureEnabled": false
@@ -54,6 +54,7 @@
       [
         "expo-notifications",
         {
+          "icon": "./assets/notification-icon.png",
           "color": "#C9A66B",
           "defaultChannel": "alerts"
         }

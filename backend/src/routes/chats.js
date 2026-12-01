@@ -223,7 +223,7 @@ chatRouter.post('/messages', async (req, res) => {
     const senderLabel = req.user.display_name || (fromStaff ? 'Your coach' : req.chatClient.display_name || 'User');
     sendMessagePush({
       userId: msgRecipient,
-      title: `New message from ${senderLabel}`,
+      title: senderLabel,
       body: lastMessage,
       link: fromStaff ? '/chat/me' : `/chat/${clientId}`,
       meta: { clientId, messageId: message.id, topic },

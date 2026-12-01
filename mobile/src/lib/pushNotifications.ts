@@ -160,7 +160,7 @@ export function attachPushListeners(currentUserId?: string): () => void {
     });
     const unsubMsg = subscribeChatEvent('message:new', ({ clientId, message }) => {
       if (currentUserId && message.senderId === currentUserId) return;
-      const title = `New message from ${message.senderName || (message.senderRole === 'client' ? 'User' : 'Coach')}`;
+      const title = message.senderName || (message.senderRole === 'client' ? 'User' : 'Coach');
       showWeb(title, message.text || 'Sent an image', `msg:${message.id}`, message.senderRole === 'client' ? `/chat/${clientId}` : '/chat/me');
     });
     cleanups.push(unsubWeb, unsubMsg);
