@@ -7,6 +7,7 @@ import { router } from 'expo-router';
 import { useApi } from '@/lib/useApi';
 import { plansApi } from '@/lib/nutrition';
 import { PlanView } from '@/components/nutrition/NutritionUI';
+import { ChatHeaderButton } from '@/components/chat/ChatHeaderButton';
 import { Button, Notice, Page, SectionTitle } from '@/components/ui/UI';
 import { Loading } from '@/components/staff/DashboardUI';
 import { USER as p } from '@/theme/palettes';
@@ -16,7 +17,8 @@ export default function UserNutrition() {
   const current = data.data?.current ?? null;
   const history = data.data?.history ?? [];
   return (
-    <Page p={p} kicker="SHAMFIT" title="My Nutrition" onRefresh={data.reload} refreshing={data.loading && !!data.data}>
+    <Page p={p} kicker="SHAMFIT" title="My Nutrition" right={<ChatHeaderButton p={p} />}
+      onRefresh={data.reload} refreshing={data.loading && !!data.data}>
       {data.error && <Notice text={data.error} />}
       {!data.data && !data.error && <Loading />}
       {data.data && !current && (

@@ -10,7 +10,9 @@ import { confirm } from '@/lib/confirm';
 import { Avatar, Badge, Button, Card, Field, Notice, Page, SectionTitle, type Palette } from './ui/UI';
 import { PhoneField } from './PhoneInput';
 
-export function ProfileScreen({ p, kicker, extra }: { p: Palette; kicker: string; extra?: ReactNode }) {
+export function ProfileScreen({ p, kicker, extra, headerRight }: {
+  p: Palette; kicker: string; extra?: ReactNode; headerRight?: ReactNode;
+}) {
   const { user, setUser, logout } = useAuth();
   const [name, setName] = useState(user?.displayName ?? '');
   const [whatsapp, setWhatsapp] = useState(user?.whatsapp ?? '');
@@ -60,7 +62,7 @@ export function ProfileScreen({ p, kicker, extra }: { p: Palette; kicker: string
   }
 
   return (
-    <Page p={p} kicker={kicker} title="My Profile">
+    <Page p={p} kicker={kicker} title="My Profile" right={headerRight}>
       <Card p={p} style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
         <Avatar p={p} name={user.displayName || user.email} size={56} />
         <View style={{ flex: 1, gap: 4 }}>

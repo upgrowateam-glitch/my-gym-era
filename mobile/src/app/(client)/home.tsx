@@ -10,6 +10,7 @@ import { todayKey, workouts } from '@/lib/workouts';
 import { plansApi } from '@/lib/nutrition';
 import { useUnreadChatCount } from '@/lib/chat';
 import { WorkoutRow } from '@/components/library/WorkoutList';
+import { ChatHeaderButton } from '@/components/chat/ChatHeaderButton';
 import { USER as p } from '@/theme/palettes';
 
 export default function UserHome() {
@@ -24,7 +25,7 @@ export default function UserHome() {
   const first = user.displayName?.split(' ')[0] || 'there';
 
   return (
-    <Page p={p} kicker="SHAMFIT" title={`Hi, ${first} 👋`}>
+    <Page p={p} kicker="SHAMFIT" title={`Hi, ${first} 👋`} right={<ChatHeaderButton p={p} />}>
       <Card p={p} style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
         <Avatar p={p} name={user.displayName || user.email} size={52} />
         <View style={{ flex: 1, gap: 3 }}>

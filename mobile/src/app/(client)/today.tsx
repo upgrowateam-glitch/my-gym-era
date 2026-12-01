@@ -12,6 +12,7 @@ import { useApi } from '@/lib/useApi';
 import { dayLabel, exerciseText, todayApi, todayKey, workouts, type Workout } from '@/lib/workouts';
 import { plansApi, scaled, servingsText, timeText, DEFAULT_MEAL_TIMES } from '@/lib/nutrition';
 import { FoodPicture, mealsInTimeOrder } from '@/components/nutrition/NutritionUI';
+import { ChatHeaderButton } from '@/components/chat/ChatHeaderButton';
 import { Notice, Page } from '@/components/ui/UI';
 import { Loading } from '@/components/staff/DashboardUI';
 import { USER as p } from '@/theme/palettes';
@@ -76,7 +77,8 @@ function DayScreen({ date, setDate, diet }: {
   }
 
   return (
-    <Page p={p} kicker="SHAMFIT" title="Today" onRefresh={() => { void day.reload(); void diet.reload(); }} refreshing={day.loading && !!d}>
+    <Page p={p} kicker="SHAMFIT" title="Today" right={<ChatHeaderButton p={p} />}
+      onRefresh={() => { void day.reload(); void diet.reload(); }} refreshing={day.loading && !!d}>
       {/* Day strip: last 6 days, today, tomorrow */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
         {Array.from({ length: 8 }, (_, i) => shift(today, i - 6)).map((x) => {
