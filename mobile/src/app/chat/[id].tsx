@@ -23,8 +23,6 @@ import {
 } from '@/lib/chat';
 import { emitTyping, subscribeChatEvent } from '@/lib/socket';
 import { confirm } from '@/lib/confirm';
-import { callsApi, stashCallMedia } from '@/lib/calls';
-import { callsSupported, ensureMicPermission } from '@/lib/callPlatform';
 import { FeedbackPanel } from '@/components/chat/FeedbackPanel';
 import { VoiceMessageBubble } from '@/components/chat/VoiceMessageBubble';
 import { ImageCropSendModal, WebCameraModal } from '@/components/chat/PhotoCaptureModal';
@@ -534,39 +532,6 @@ function ChatScreen({ id, initialTopic, initialTab }: {
     ? (messages ?? []).filter((m) => m.text.toLowerCase().includes(trimmedQuery))
     : messages;
 
-  // Call button: an in-app voice call (no phone numbers). The other person's
-  // phone rings inside ShamFit; this phone shows "Calling <name>…".
-  const [calling, setCalling] = useState(false);
-  const callOther = async () => {
-    if (calling) return;
-    if (!callsSupported()) {
-      await confirm('Update ShamFit', 'Calls need the newest version of the ShamFit app. Please install it and try again.',
-        'OK', { hideCancel: true, icon: 'call-outline' });
-      return;
-    }
-    setCalling(true);
-    try {
-      if (!(await ensureMicPermission())) {
-        const openSettings = await confirm(
-          'Microphone needed',
-          'Allow ShamFit to use the microphone so the other person can hear you.',
-          Platform.OS === 'web' ? 'OK' : 'Open Settings',
-          { hideCancel: Platform.OS === 'web', icon: 'mic-off-outline' },
-        );
-        if (openSettings && Platform.OS !== 'web') void Linking.openSettings();
-        return;
-      }
-      const { call, media } = await callsApi.start(targetUserId);
-      if (media) stashCallMedia(call.id, media);
-      router.push(`/call/${call.id}`);
-    } catch (e) {
-      await confirm('Could not call', e instanceof ApiError ? e.message : 'Please check your internet and try again.',
-        'OK', { hideCancel: true, icon: 'call-outline' });
-    } finally {
-      setCalling(false);
-    }
-  };
-
   const toggleSearch = () => {
     if (searchOpen) {
       setSearchOpen(false);
@@ -615,19 +580,6 @@ function ChatScreen({ id, initialTopic, initialTab }: {
                   : (isClient ? 'Coach' : 'Assigned user')}
               </Text>
             </View>
-            <Pressable
-              onPress={() => { void callOther(); }}
-              disabled={calling}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel={`Voice call ${title}`}
-              style={({ pressed }) => ({
-                width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center',
-                opacity: pressed ? 0.75 : 1,
-              })}
-            >
-              <Ionicons name="call-outline" size={20} color={p.text} />
-            </Pressable>
             {tab === 'chat' && (
               <Pressable
                 onPress={toggleSearch}
