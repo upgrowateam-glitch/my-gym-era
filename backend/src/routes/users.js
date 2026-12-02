@@ -24,7 +24,10 @@
 // an invitation (Admin / Trainer).
 
 import { Router } from 'express';
+import { unlink } from 'node:fs/promises';
+import path from 'node:path';
 import { query, withTransaction } from '../db.js';
+import { config } from '../config.js';
 import { ARCHIVED_MESSAGE, requireAuth, requireRole } from '../middleware/auth.js';
 import { userAccess, selfOrAdmin } from '../middleware/access.js';
 import { disconnectUser } from '../realtime.js';
@@ -195,8 +198,9 @@ userRouter.patch('/', selfOrAdmin, async (req, res) => {
   }
 });
 
-// Deletes the account and (through ON DELETE CASCADE) its profile, plans,
-// weight data, chat and messages. Own account, or super admin / admin for users.
+// Permanently deletes the account and ALL associated database records & user uploads
+// (profiles, plans, workouts, meals, weigh-ins, walks, chats, messages, calls,
+// notifications, feedback, invitations, signup_requests) so the email can re-register cleanly.
 userRouter.delete('/', selfOrAdmin, async (req, res) => {
   const isSelf = req.targetUser.id === req.user.id;
   if (!isSelf && req.user.role === 'admin' && req.targetUser.role !== 'client') {
@@ -206,8 +210,49 @@ userRouter.delete('/', selfOrAdmin, async (req, res) => {
     const { rows } = await query(`SELECT count(*)::int AS n FROM users WHERE role = 'super_admin' AND NOT is_archived`);
     if (rows[0].n <= 1) throw conflict('The last Super Admin cannot be deleted.', 'last_super_admin');
   }
-  await query('DELETE FROM users WHERE id = $1', [req.targetUser.id]);
-  disconnectUser(req.targetUser.id, 'account:deactivated', { message: 'Your session has ended. Please log in again.' });
+
+  const targetId = req.targetUser.id;
+  const targetEmail = req.targetUser.email;
+
+  const uploadUrls = await withTransaction(async (client) => {
+    const [photoRows, msgRows] = await Promise.all([
+      client.query('SELECT image_url FROM progress_photos WHERE user_id = $1', [targetId]),
+      client.query(
+        'SELECT image_url, audio_url FROM messages WHERE client_id = $1 OR sender_id = $1',
+        [targetId],
+      ),
+    ]);
+
+    const urls = [];
+    for (const r of photoRows.rows) if (r.image_url) urls.push(r.image_url);
+    for (const r of msgRows.rows) {
+      if (r.image_url) urls.push(r.image_url);
+      if (r.audio_url) urls.push(r.audio_url);
+    }
+
+    await client.query(
+      'DELETE FROM signup_requests WHERE created_user_id = $1 OR lower(email) = lower($2)',
+      [targetId, targetEmail],
+    );
+    await client.query('DELETE FROM invitations WHERE used_by = $1 OR invited_by = $1', [targetId]);
+    await client.query('DELETE FROM feedback WHERE user_id = $1 OR lower(email) = lower($2)', [targetId, targetEmail]);
+    await client.query('DELETE FROM coach_feedback WHERE author_id = $1', [targetId]);
+    await client.query('DELETE FROM messages WHERE sender_id = $1', [targetId]);
+    await client.query('DELETE FROM users WHERE id = $1', [targetId]);
+    return urls;
+  });
+
+  for (const url of uploadUrls) {
+    try {
+      const pathname = new URL(url, 'http://x').pathname;
+      const m = /^\/uploads\/((?:progress_photos|chat_images|chat_audio)\/\d{4}-\d{2}\/[A-Za-z0-9-]+\.[a-z0-9]+)$/.exec(pathname);
+      if (m) await unlink(path.join(config.uploadDir, m[1])).catch(() => {});
+    } catch {
+      // Ignore invalid or external URLs.
+    }
+  }
+
+  disconnectUser(targetId, 'account:deactivated', { message: 'Your account has been deleted. Please register again if needed.' });
   res.json({ ok: true });
 });
 

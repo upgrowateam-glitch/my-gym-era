@@ -92,6 +92,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
   const [chatName, setChatName] = useState('');
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
   const [text, setText] = useState('');
+  const [webInputHeight, setWebInputHeight] = useState(36);
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [webCamOpen, setWebCamOpen] = useState(false);
@@ -144,6 +145,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
 
   const handleTextChange = (next: string) => {
     setText(next);
+    if (Platform.OS === 'web' && !next) setWebInputHeight(36);
     if (!resolvedClientId || tab !== 'chat') return;
     if (!next.trim()) {
       stopTypingNow();
@@ -338,6 +340,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
     try {
       const r = await chatApi.send(targetUserId, { text: trimmed, topic: composeTopic });
       setText('');
+      setWebInputHeight(36);
       appendSentMessage(r.message);
     } catch (e) {
       if (e instanceof ApiError && e.status === 0 && user) {
@@ -426,6 +429,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
       });
       setPendingPhoto(null);
       setText('');
+      setWebInputHeight(36);
       appendSentMessage(r.message);
     } catch (e) {
       setError(e instanceof ApiError || e instanceof Error ? e.message : 'Could not send image.');
@@ -856,16 +860,16 @@ function ChatScreen({ id, initialTopic, initialTab }: {
               ) : (
                 <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
                   <View style={{
-                    flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 2,
-                    backgroundColor: p.card, borderRadius: 24, borderWidth: 1, borderColor: p.border,
-                    paddingHorizontal: 6, paddingVertical: 4, minHeight: 46,
+                    flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'flex-end', gap: 2,
+                    backgroundColor: p.card, borderRadius: 23, borderWidth: 1, borderColor: p.border,
+                    paddingHorizontal: 8, paddingVertical: 4, minHeight: 46,
                   }}>
                     <Pressable onPress={() => { void sendImage('library'); }} disabled={uploading} hitSlop={6} accessibilityLabel="Choose photo"
-                      style={{ width: 32, height: 34, borderRadius: 16, alignItems: 'center', justifyContent: 'center' }}>
+                      style={{ width: 34, height: 36, borderRadius: 17, alignItems: 'center', justifyContent: 'center' }}>
                       <Ionicons name={uploading ? 'cloud-upload-outline' : 'attach-outline'} size={21} color={p.textSecondary} />
                     </Pressable>
                     <Pressable onPress={() => { void sendImage('camera'); }} disabled={uploading} hitSlop={6} accessibilityLabel="Take a photo"
-                      style={{ width: 32, height: 34, borderRadius: 16, alignItems: 'center', justifyContent: 'center' }}>
+                      style={{ width: 34, height: 36, borderRadius: 17, alignItems: 'center', justifyContent: 'center' }}>
                       <Ionicons name="camera-outline" size={20} color={p.textSecondary} />
                     </Pressable>
                     <TextInput
@@ -880,10 +884,17 @@ function ChatScreen({ id, initialTopic, initialTab }: {
                       placeholderTextColor={p.textSecondary + '99'}
                       selectionColor={p.accent}
                       multiline
+                      numberOfLines={Platform.OS === 'web' ? 1 : undefined}
+                      textAlignVertical="center"
                       maxLength={2000}
                       returnKeyType="send"
                       submitBehavior="submit"
                       onSubmitEditing={() => void sendText()}
+                      onContentSizeChange={(e) => {
+                        if (Platform.OS !== 'web') return;
+                        const h = Math.ceil(e.nativeEvent.contentSize.height);
+                        setWebInputHeight(text ? Math.min(110, Math.max(36, h)) : 36);
+                      }}
                       onKeyPress={(e) => {
                         if (Platform.OS === 'web') {
                           const ne = e.nativeEvent as { key?: string; shiftKey?: boolean };
@@ -895,14 +906,19 @@ function ChatScreen({ id, initialTopic, initialTab }: {
                       }}
                       onFocus={() => requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: true }))}
                       style={{
-                        flex: 1, minWidth: 0, color: p.text, fontSize: Platform.OS === 'web' ? 16 : 15, maxHeight: 110, paddingHorizontal: 6, paddingVertical: 8,
+                        flex: 1, minWidth: 0, color: p.text, fontSize: Platform.OS === 'web' ? 16 : 15, lineHeight: 20,
+                        maxHeight: 110, paddingHorizontal: 6, paddingTop: 8, paddingBottom: 8,
+                        ...(Platform.OS === 'web'
+                          ? { height: webInputHeight, overflowY: webInputHeight >= 110 ? 'auto' : 'hidden', resize: 'none' }
+                          : { minHeight: 36 }),
                         outlineStyle: 'none',
                       } as never}
                     />
                     <Pressable onPress={() => setTopicPickerOpen((o) => !o)} hitSlop={6} accessibilityLabel="Message tag"
                       style={{
-                        flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 7, paddingVertical: 5,
-                        borderRadius: 14, backgroundColor: composeTopic !== 'general' ? TOPIC_COLORS[composeTopic] + '24' : 'transparent',
+                        flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4,
+                        height: 36, minWidth: 34, paddingHorizontal: 7,
+                        borderRadius: 16, backgroundColor: composeTopic !== 'general' ? TOPIC_COLORS[composeTopic] + '24' : 'transparent',
                       }}>
                       <Ionicons
                         name="pricetag-outline"

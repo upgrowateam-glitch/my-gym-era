@@ -12,7 +12,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { homeRouteFor, useAuth } from '@/lib/auth';
 import { api, ApiError } from '@/lib/api';
-import { assignTrainer, setAccountActive } from '@/lib/userActions';
+import { assignTrainer, deleteAccount, setAccountActive } from '@/lib/userActions';
 import { useApi } from '@/lib/useApi';
 import type { TrainerSummary, User } from '@/lib/types';
 import {
@@ -20,7 +20,7 @@ import {
   WORKOUT_TIMES, getFitnessOf, labelOf, pastTrainingText, type FitnessProfile, type Section,
 } from '@/lib/fitness';
 import { RequireRole } from '@/components/RequireRole';
-import { Avatar, Badge, Notice, ToggleRow } from '@/components/ui/UI';
+import { Avatar, Badge, Button, Notice, ToggleRow } from '@/components/ui/UI';
 import { TrainerAssign } from '@/components/TrainerAssign';
 import { WorkoutRow } from '@/components/library/WorkoutList';
 import { workouts } from '@/lib/workouts';
@@ -74,7 +74,9 @@ function MemberProfile() {
           {d && (
             <Profile account={d.account} f={d.fitness} twoCols={twoCols}
               manage={effectiveRole === 'super_admin' || effectiveRole === 'admin'
-                ? <ManagePanel account={d.account} onChange={(u) => data.setData((cur) => (cur ? { ...cur, account: u } : cur))} />
+                ? <ManagePanel account={d.account} canDelete={effectiveRole === 'super_admin' && d.account.role !== 'super_admin'}
+                    onChange={(u) => data.setData((cur) => (cur ? { ...cur, account: u } : cur))}
+                    onDeleted={back} />
                 : null} />
           )}
           {d && d.account.role === 'client' && (
@@ -240,7 +242,9 @@ function Profile({ account: u, f, twoCols, manage }: { account: User; f: Fitness
 }
 
 /** Staff actions: trainer and account status (same rules and popups as the Users list). */
-function ManagePanel({ account: u, onChange }: { account: User; onChange: (u: User) => void }) {
+function ManagePanel({ account: u, canDelete, onChange, onDeleted }: {
+  account: User; canDelete: boolean; onChange: (u: User) => void; onDeleted: () => void;
+}) {
   const trainers = useApi(() => api.get<{ trainers: TrainerSummary[] }>('/api/admin/trainers', { scope: 'all', assignable: 'true' }).then((r) => r.trainers));
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -273,6 +277,14 @@ function ManagePanel({ account: u, onChange }: { account: User; onChange: (u: Us
           const r = await setAccountActive(u, v);
           if (r) { onChange(r.user); if (r.info) setInfo(r.info); }
         }, 'Could not update the account.')} />
+      {canDelete && (
+        <Button p={p} small kind="danger" icon="trash-outline" label="Delete account permanently" disabled={busy}
+          onPress={() => {
+            void run(async () => {
+              if (await deleteAccount(u)) onDeleted();
+            }, 'Could not delete the account.');
+          }} />
+      )}
       {(error || trainers.error) && <Notice text={(error ?? trainers.error)!} />}
       {info && <Notice kind="info" text={info} />}
     </Panel>

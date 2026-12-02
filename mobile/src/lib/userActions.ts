@@ -8,7 +8,8 @@ import { Linking } from 'react-native';
 import { api } from './api';
 import { ask, confirm } from './confirm';
 import { appBaseUrl, whatsappUrl } from './links';
-import type { User } from './types';
+import { invalidateApiCache } from './useApi';
+import { ROLE_LABELS, type User } from './types';
 
 const nameOf = (u: User) => u.displayName || u.email;
 
@@ -64,4 +65,23 @@ export async function setTrainerActive(t: User, active: boolean, userCount: numb
   if (answer === 'ok') return { moveFirst: true };
   if (answer === 'cancel') return null;
   return { user: (await api.patch<{ user: User }>(`/api/users/${t.uid}`, { isArchived: true })).user };
+}
+
+/** Permanently deletes a User, Trainer, or Admin and all database data. */
+export async function deleteAccount(u: User): Promise<boolean> {
+  const roleLabel = ROLE_LABELS[u.role] ?? 'account';
+  const ok = await confirm(
+    `Delete ${nameOf(u)}?`,
+    `This permanently removes this ${roleLabel} and all their database records (profiles, workouts, meals, walks, chats, and signup requests). They can register again as a new user later.`,
+    'Delete',
+    { tone: 'danger', icon: 'trash-outline' },
+  );
+  if (!ok) return false;
+  await api.delete<{ ok: true }>(`/api/users/${u.uid}`);
+  invalidateApiCache('users:');
+  invalidateApiCache('dashboard:');
+  invalidateApiCache('progress:');
+  invalidateApiCache('walks:');
+  invalidateApiCache('chat:');
+  return true;
 }

@@ -10,16 +10,16 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@/lib/auth';
 import { api, ApiError } from '@/lib/api';
 import { useApi } from '@/lib/useApi';
-import { assignTrainer, setAccountActive } from '@/lib/userActions';
+import { assignTrainer, deleteAccount, setAccountActive } from '@/lib/userActions';
 import {
   ALL_PERMISSIONS, PERMISSION_LABELS, ROLE_LABELS, type Permission, type Role, type TrainerSummary, type User,
 } from '@/lib/types';
 import { TrainerAssign } from './TrainerAssign';
-import { Avatar, Badge, Card, Chips, Empty, Field, Notice, ToggleRow, type Palette } from './ui/UI';
+import { Avatar, Badge, Button, Card, Chips, Empty, Field, Notice, ToggleRow, type Palette } from './ui/UI';
 
 type Show = 'all' | 'unassigned';
 
-export function AccountList({ p, roles, canToggle, canEditAccess, canAssignTrainer, emptyText }: {
+export function AccountList({ p, roles, canToggle, canEditAccess, canAssignTrainer, canDelete, emptyText }: {
   p: Palette;
   /** Roles shown, e.g. ['admin', 'super_admin'] or ['trainer']. */
   roles: Role[];
@@ -29,6 +29,8 @@ export function AccountList({ p, roles, canToggle, canEditAccess, canAssignTrain
   canEditAccess?: boolean;
   /** Users list: may assign users to trainers (Super Admin, or Admin with "view users"). */
   canAssignTrainer?: boolean;
+  /** Super Admin: permanently delete accounts. */
+  canDelete?: boolean;
   emptyText: string;
 }) {
   const { user: me } = useAuth();
@@ -84,6 +86,23 @@ export function AccountList({ p, roles, canToggle, canEditAccess, canAssignTrain
       if (r.info) setInfo(r.info);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Could not update the account.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function removeUser(u: User) {
+    setBusyId(u.uid);
+    setError(null);
+    setInfo(null);
+    try {
+      const deleted = await deleteAccount(u);
+      if (!deleted) return;
+      list.setData((cur) => (cur ?? []).filter((x) => x.uid !== u.uid));
+      setInfo(`${u.displayName || u.email} was permanently deleted.`);
+      if (canAssignTrainer) void trainers.reload();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Could not delete the account.');
     } finally {
       setBusyId(null);
     }
@@ -183,6 +202,12 @@ export function AccountList({ p, roles, canToggle, canEditAccess, canAssignTrain
                   permissions: on ? [...new Set([...u.permissions, perm])] : u.permissions.filter((x) => x !== perm),
                 })} />
             ))}
+            {canDelete && !self && u.role !== 'super_admin' && (
+              <Button p={p} small kind="danger" icon="trash-outline"
+                label={`Delete ${ROLE_LABELS[u.role].toLowerCase()}`}
+                disabled={busyId === u.uid}
+                onPress={() => { void removeUser(u); }} />
+            )}
           </Card>
         );
       })}

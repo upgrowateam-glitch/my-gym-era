@@ -13,7 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { can, homeRouteFor, useAuth } from '@/lib/auth';
 import { api, ApiError } from '@/lib/api';
 import { useApi } from '@/lib/useApi';
-import { assignTrainer, moveAllUsers, setTrainerActive } from '@/lib/userActions';
+import { assignTrainer, deleteAccount, moveAllUsers, setTrainerActive } from '@/lib/userActions';
 import type { TrainerSummary, User } from '@/lib/types';
 import { RequireRole } from '@/components/RequireRole';
 import { TrainerPicker } from '@/components/TrainerPicker';
@@ -210,6 +210,12 @@ function CoachPage() {
                     ) : (
                       <Muted>{t.isArchived ? 'This trainer is deactivated.' : 'This trainer is active.'} Only the Super Admin
                         {me?.role === 'admin' ? ' or the Admin who invited them' : ''} can switch it.</Muted>
+                    )}
+                    {me?.role === 'super_admin' && t.role !== 'super_admin' && t.uid !== me.uid && (
+                      <Button p={p} small kind="danger" icon="trash-outline" label={`Delete ${t.role === 'admin' ? 'admin' : 'trainer'} permanently`}
+                        disabled={busy} onPress={() => run(async () => {
+                          if (await deleteAccount(t)) back();
+                        }, 'Could not delete the account.')} />
                     )}
                   </Panel>
                 </View>

@@ -42,7 +42,7 @@ export default function UserManagement() {
         {/* key: remount the list (and reload) when the tab changes */}
         {tab === 'users' ? <UsersManager p={p} canToggle />
           : tab === 'trainers' ? <TrainersManager p={p} inviteHref="/super-admin/invitations" />
-          : <AccountList key={tab} p={p} roles={ROLES[tab]} canToggle canEditAccess={tab === 'admins'} emptyText={EMPTY[tab]} />}
+          : <AccountList key={tab} p={p} roles={ROLES[tab]} canToggle canEditAccess={tab === 'admins'} canDelete emptyText={EMPTY[tab]} />}
       </View>
     </Page>
   );

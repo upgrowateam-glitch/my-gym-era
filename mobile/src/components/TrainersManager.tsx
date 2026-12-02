@@ -12,7 +12,7 @@ import { router, type Href } from 'expo-router';
 import { can, useAuth } from '@/lib/auth';
 import { api, ApiError } from '@/lib/api';
 import { useApi } from '@/lib/useApi';
-import { setTrainerActive } from '@/lib/userActions';
+import { setTrainerActive, deleteAccount } from '@/lib/userActions';
 import type { TrainerSummary } from '@/lib/types';
 import { Avatar, Badge, Button, Empty, Field, Notice, type Palette } from './ui/UI';
 import { Filters, initialFilters, matches, type FilterSection, type FilterValue } from './filters/Filters';
@@ -80,6 +80,22 @@ export function TrainersManager({ p, inviteHref }: { p: Palette; inviteHref?: Hr
       await list.reload();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Could not update the trainer.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function removeTrainer(t: TrainerSummary) {
+    setBusyId(t.uid);
+    setError(null);
+    setInfo(null);
+    try {
+      const deleted = await deleteAccount(t);
+      if (!deleted) return;
+      setInfo(`${t.displayName || t.email} was permanently deleted.`);
+      await list.reload();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Could not delete the trainer.');
     } finally {
       setBusyId(null);
     }
@@ -157,6 +173,10 @@ export function TrainersManager({ p, inviteHref }: { p: Palette; inviteHref?: Hr
                 </>
               )}
             </View>
+            {me?.role === 'super_admin' && t.role !== 'super_admin' && (
+              <Button p={p} small kind="danger" icon="trash-outline" label="Delete trainer"
+                disabled={busyId === t.uid} onPress={() => { void removeTrainer(t); }} />
+            )}
           </View>
         ))}
       </View>

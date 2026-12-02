@@ -8,11 +8,12 @@ import { useEffect, useState } from 'react';
 import { Pressable, Switch, Text, View, type LayoutChangeEvent } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { useAuth } from '@/lib/auth';
 import { api, ApiError } from '@/lib/api';
 import { confirm } from '@/lib/confirm';
 import { subscribeChatEvent } from '@/lib/socket';
 import { useApi } from '@/lib/useApi';
-import { assignTrainer, setAccountActive } from '@/lib/userActions';
+import { assignTrainer, deleteAccount, setAccountActive } from '@/lib/userActions';
 import type { SignupRequest, TrainerSummary, User } from '@/lib/types';
 import { TrainerAssign } from './TrainerAssign';
 import { Avatar, Badge, Button, Card, Empty, Field, Notice, ToggleRow, type Palette } from './ui/UI';
@@ -28,6 +29,8 @@ const waiting = (u: User) => !u.isArchived && !u.trainerId;
 const withinDays = (u: User, days: number) => Date.now() - new Date(u.createdAt).getTime() <= days * 86400000;
 
 export function UsersManager({ p, canToggle }: { p: Palette; canToggle: boolean }) {
+  const { user: me } = useAuth();
+  const canDelete = me?.role === 'super_admin';
   const [search, setSearch] = useState('');
   const [width, setWidth] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -109,6 +112,13 @@ export function UsersManager({ p, canToggle }: { p: Palette; canToggle: boolean 
     replace(r.user);
     if (r.info) setInfo(r.info);
   }, 'Could not update the account.');
+  const removeUser = (u: User) => run(u, async () => {
+    const deleted = await deleteAccount(u);
+    if (!deleted) return;
+    list.setData((cur) => (cur ?? []).filter((x) => x.uid !== u.uid));
+    setInfo(`${u.displayName || u.email} and all their records were deleted.`);
+    void trainers.reload();
+  }, 'Could not delete the user.');
 
   const requireApproval = !!signups.data?.requireApproval;
   const pendingRequests = signups.data?.requests ?? [];
@@ -249,7 +259,7 @@ export function UsersManager({ p, canToggle }: { p: Palette; canToggle: boolean 
       )}
 
       {wide ? (
-        <UsersTable p={p} users={shown} busyId={busyId} canToggle={canToggle} onActive={setActive} />
+        <UsersTable p={p} users={shown} busyId={busyId} canToggle={canToggle} canDelete={canDelete} onActive={setActive} onDelete={removeUser} />
       ) : shown.map((u) => (
         <Card key={u.uid} p={p} style={{ gap: 10, opacity: busyId === u.uid ? 0.6 : 1 }}>
           <Pressable onPress={() => router.push(`/member/${u.uid}`)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -273,6 +283,10 @@ export function UsersManager({ p, canToggle }: { p: Palette; canToggle: boolean 
           {canToggle && (
             <ToggleRow p={p} title="Account active" value={!u.isArchived} onChange={(v) => setActive(u, v)} disabled={busyId === u.uid} />
           )}
+          {canDelete && (
+            <Button p={p} small kind="danger" icon="trash-outline" label="Delete user"
+              disabled={busyId === u.uid} onPress={() => { void removeUser(u); }} />
+          )}
         </Card>
       ))}
     </View>
@@ -281,8 +295,10 @@ export function UsersManager({ p, canToggle }: { p: Palette; canToggle: boolean 
 
 
 /** Computer layout: one row per user. Tap a row for the profile, trainer and status actions. */
-function UsersTable({ p, users, busyId, canToggle, onActive }: {
-  p: Palette; users: User[]; busyId: string | null; canToggle: boolean; onActive: (u: User, active: boolean) => void;
+function UsersTable({ p, users, busyId, canToggle, canDelete, onActive, onDelete }: {
+  p: Palette; users: User[]; busyId: string | null; canToggle: boolean; canDelete: boolean;
+  onActive: (u: User, active: boolean) => void;
+  onDelete: (u: User) => void;
 }) {
   if (users.length === 0) return null;
   const head = { color: p.textSecondary, fontSize: 12, fontWeight: '700' as const, letterSpacing: 0.4 };
@@ -295,7 +311,7 @@ function UsersTable({ p, users, busyId, canToggle, onActive }: {
         <Text style={[head, { flex: 1.8 }]}>TRAINER</Text>
         <Text style={[head, { flex: 1.4 }]}>PROFILE</Text>
         <Text style={[head, { flex: 1 }]}>JOINED</Text>
-        <Text style={[head, { width: 110 }]}>STATUS</Text>
+        <Text style={[head, { width: canDelete ? 150 : 110 }]}>STATUS</Text>
       </View>
       {users.map((u, i) => (
         <View key={u.uid} style={{
@@ -325,15 +341,22 @@ function UsersTable({ p, users, busyId, canToggle, onActive }: {
           </View>
           <Text style={[cell, { flex: 1, color: p.textSecondary }]}>{shortDate(u.createdAt)}</Text>
         </Pressable>
-          <View style={{ width: 110, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <View style={{ width: canDelete ? 150 : 110, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             {canToggle ? (
               <Switch value={!u.isArchived} onValueChange={(v) => onActive(u, v)} disabled={busyId === u.uid}
                 trackColor={{ true: p.accent, false: p.border }} thumbColor="#fff"
                 accessibilityLabel={`${u.displayName || u.email} active`} />
             ) : null}
-            <Text style={{ color: u.isArchived ? '#EF5350' : '#4CAF50', fontSize: 12.5, fontWeight: '700' }}>
+            <Text style={{ color: u.isArchived ? '#EF5350' : '#4CAF50', fontSize: 12.5, fontWeight: '700', flex: 1 }}>
               {u.isArchived ? 'Inactive' : 'Active'}
             </Text>
+            {canDelete && (
+              <Pressable onPress={() => onDelete(u)} disabled={busyId === u.uid} hitSlop={8}
+                accessibilityRole="button" accessibilityLabel={`Delete ${u.displayName || u.email}`}
+                style={{ padding: 6, borderRadius: 8, backgroundColor: '#EF53501F' }}>
+                <Ionicons name="trash-outline" size={16} color="#EF5350" />
+              </Pressable>
+            )}
           </View>
         </View>
       ))}
