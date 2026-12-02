@@ -46,6 +46,7 @@ export default function TrainerHome() {
             headerRight={<NotificationBell p={p} />}
             hello={`${greeting()}, ${first}`}
             title="Ready to coach today?"
+            calendar
           >
             {actingAsTrainer && (
               <Button p={p} small kind="outline" label={`Switch to ${adminLabel}`} icon="shield-checkmark-outline"

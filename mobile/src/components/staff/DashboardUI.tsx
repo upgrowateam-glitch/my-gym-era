@@ -8,6 +8,7 @@ import { Image, type ImageSource } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { Avatar, type IconName } from '@/components/ui/UI';
+import { MiniCalendar } from './MiniCalendar';
 import { SUPER as p } from '@/theme/palettes';
 
 const HERO = require('../../../assets/auth/signin-bg.jpg');
@@ -71,9 +72,11 @@ export function Grid({ twoCols, children }: { twoCols: boolean; children: ReactN
 
 /** Welcome banner with a role-specific gym photo, accent badge, and header actions. */
 export function Hero({
-  wide, hello, title, subtitle, image = HERO, badge, badgeIcon, accentColor = p.accent, headerRight, children,
+  wide, hello, title, subtitle, image = HERO, badge, badgeIcon, accentColor = p.accent, headerRight, children, calendar,
 }: {
   wide: boolean; hello: string; title: string; subtitle?: string;
+  /** Show a mini month calendar (today marked with a shaking dumbbell) instead of the date line. */
+  calendar?: boolean;
   image?: ImageSource; badge?: string; badgeIcon?: IconName; accentColor?: string; headerRight?: ReactNode; children?: ReactNode;
 }) {
   const today = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -101,7 +104,9 @@ export function Hero({
         )}
       </View>
       <View style={[styles.heroText, wide && { maxWidth: '58%' }]}>
-        <Text style={styles.heroDate}>{today}</Text>
+        {calendar
+          ? <View style={{ marginBottom: 8 }}><MiniCalendar accent={accentColor} text={p.text} muted={p.textSecondary} /></View>
+          : <Text style={styles.heroDate}>{today}</Text>}
         <Text style={styles.heroHello}>{hello}</Text>
         <Text style={[styles.heroTitle, { color: accentColor }]}>{title}</Text>
         {subtitle ? <Text style={styles.heroSub}>{subtitle}</Text> : null}
