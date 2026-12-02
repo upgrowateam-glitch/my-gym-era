@@ -9,7 +9,6 @@ import { ROLE_LABELS, type User } from '@/lib/types';
 import { confirm } from '@/lib/confirm';
 import { Avatar, Badge, Button, Card, Field, Notice, Page, SectionTitle, type Palette } from './ui/UI';
 import { PhoneField } from './PhoneInput';
-import { UpdateStatusCard } from './UpdateBanner';
 
 export function ProfileScreen({ p, kicker, extra, headerRight }: {
   p: Palette; kicker: string; extra?: ReactNode; headerRight?: ReactNode;
@@ -91,7 +90,6 @@ export function ProfileScreen({ p, kicker, extra, headerRight }: {
         <Button p={p} label="Change password" kind="outline" icon="shield-checkmark-outline" onPress={changePassword} loading={pwSaving} />
       </Card>
 
-      <UpdateStatusCard p={p} />
 
       <Button p={p} label="Log out" kind="danger" icon="log-out-outline" onPress={signOut} />
     </Page>
