@@ -59,6 +59,9 @@ function MessageTicks({ status }: { status: MessageStatus }) {
   return <Ionicons name="checkmark-done" size={14} color={BLUE_TICK} />;
 }
 
+/** Photos that can be picked and sent at once from the gallery. */
+const MAX_PHOTOS_AT_ONCE = 10;
+
 export default function ChatRoute() {
   return (
     <RequireRole roles={['client', 'trainer', 'admin', 'super_admin']}>
@@ -501,11 +504,46 @@ function ChatScreen({ id, initialTopic, initialTab }: {
       }
       const picked = source === 'camera'
         ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], allowsEditing: true, quality: 0.8 })
-        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, quality: 0.8 });
+        // Gallery: pick one photo (then preview / crop / caption) or several at once.
+        : await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ['images'], quality: 0.8, allowsMultipleSelection: true, selectionLimit: MAX_PHOTOS_AT_ONCE, orderedSelection: true,
+        });
       if (picked.canceled || !picked.assets?.[0]) return;
+      if (picked.assets.length > 1) {
+        await sendSeveralPhotos(picked.assets.slice(0, MAX_PHOTOS_AT_ONCE));
+        return;
+      }
       setPendingPhoto({ file: picked.assets[0], source });
     } catch (e) {
       setError(e instanceof Error && e.message ? e.message : 'Could not open camera or photo picker.');
+    }
+  }
+
+  // Several photos picked at once: each is sent as its own photo message
+  // (any typed text goes with the first one), like WhatsApp.
+  async function sendSeveralPhotos(files: PickedFile[]) {
+    const ok = await confirm(`Send ${files.length} photos?`, 'Each photo is sent as its own message.', 'Send', { icon: 'images-outline' });
+    if (!ok) return;
+    stopTypingNow();
+    setUploading(true);
+    setError(null);
+    let caption = text.trim();
+    let sent = 0;
+    try {
+      for (const file of files) {
+        const imageUrl = await uploadChatImage(file);
+        const r = await chatApi.send(targetUserId, { text: caption || undefined, imageUrl, topic: composeTopic });
+        appendSentMessage(r.message);
+        caption = '';
+        sent += 1;
+      }
+      setText('');
+      setWebInputHeight(36);
+    } catch (e) {
+      const why = e instanceof ApiError || e instanceof Error ? e.message : 'Please try again.';
+      setError(sent ? `Sent ${sent} of ${files.length} photos. ${why}` : `Could not send the photos. ${why}`);
+    } finally {
+      setUploading(false);
     }
   }
 
