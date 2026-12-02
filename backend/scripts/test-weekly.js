@@ -141,6 +141,27 @@ async function run() {
   check('summary: 7 days, today 1 of 2 meals eaten', sum.data?.days?.length === 7 && t?.mealsPlanned === 2 && t.mealsDone === 1, t);
   const yesterday = sum.data?.days?.find((d) => d.date === addDays(today, -1));
   check('days before the diet was sent count no planned meals', yesterday?.mealsPlanned === 0, yesterday);
+  // Photos of what was eaten (taken or chosen before ticking; several at once).
+  const ph1 = 'https://example.com/uploads/meal_photos/2026-12/a.jpg';
+  const ph2 = 'https://example.com/uploads/meal_photos/2026-12/b.jpg';
+  const ph3 = 'https://example.com/uploads/meal_photos/2026-12/c.jpg';
+  const withPhoto = await api('PUT', '/api/today/meals', { token: user.token, body: { date: today, meal: 'lunch', done: true, photoUrls: [ph1, ph2] } });
+  check('the user ticks lunch with 2 photos', withPhoto.data?.mealsDone?.find((m) => m.meal === 'lunch')?.photoUrls?.join() === [ph1, ph2].join(), withPhoto.data);
+  const more = await api('PUT', '/api/today/meals', { token: user.token, body: { date: today, meal: 'lunch', done: true, photoUrls: [ph3] } });
+  check('adding another photo later keeps the first ones', more.data?.mealsDone?.find((m) => m.meal === 'lunch')?.photoUrls?.length === 3, more.data);
+  const again = await api('PUT', '/api/today/meals', { token: user.token, body: { date: today, meal: 'lunch', done: true } });
+  check('ticking again without photos keeps them', again.data?.mealsDone?.find((m) => m.meal === 'lunch')?.photoUrls?.length === 3, again.data);
+  check('more than 6 photos at once → 400', (await api('PUT', '/api/today/meals', {
+    token: user.token, body: { date: today, meal: 'lunch', done: true, photoUrls: Array(7).fill(ph1) } })).status === 400);
+  check('a photo that is not a web address → 400', (await api('PUT', '/api/today/meals', {
+    token: user.token, body: { date: today, meal: 'lunch', done: true, photoUrls: ['file:///x.jpg'] } })).status === 400);
+  const trainerDay = await api('GET', `/api/today?userId=${user.id}&date=${today}`, { token: trainer.token });
+  check('the trainer sees the meal photos on the user\x27s day', trainerDay.data?.mealsDone?.find((m) => m.meal === 'lunch')?.photoUrls?.length === 3, trainerDay.data);
+  const sum2 = await api('GET', `/api/today/summary?userId=${user.id}&days=7`, { token: trainer.token });
+  check('the weekly summary lists every meal photo of the day',
+    sum2.data?.days?.find((d) => d.date === today)?.mealPhotos?.filter((p) => p.meal === 'lunch').length === 3, sum2.data?.days?.find((d) => d.date === today));
+  await api('PUT', '/api/today/meals', { token: user.token, body: { date: today, meal: 'lunch', done: false } });
+
   const untick = await api('PUT', '/api/today/meals', { token: user.token, body: { date: today, meal: 'breakfast', done: false } });
   check('the user can untick', untick.data?.mealsDone?.length === 0, untick.data);
 }

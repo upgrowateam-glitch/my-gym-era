@@ -4,14 +4,17 @@
 // tomorrow can be opened too (ticking: the last 7 days only).
 
 import { useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
+import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { ApiError } from '@/lib/api';
 import { useApi } from '@/lib/useApi';
-import { dayLabel, exerciseText, todayApi, todayKey, workouts, type Workout } from '@/lib/workouts';
+import { dayLabel, exerciseText, MAX_MEAL_PHOTOS, todayApi, todayKey, uploadMealPhoto, workouts, type Workout } from '@/lib/workouts';
 import { plansApi, scaled, servingsText, timeText, DEFAULT_MEAL_TIMES } from '@/lib/nutrition';
 import { FoodPicture, mealsInTimeOrder } from '@/components/nutrition/NutritionUI';
+import { MealPhotoSheet, type MealPhotoChoice } from '@/components/nutrition/MealPhotoSheet';
 import { ClientHeaderActions } from '@/components/notifications/NotificationBell';
 import { Notice, Page } from '@/components/ui/UI';
 import { Loading } from '@/components/staff/DashboardUI';
@@ -52,6 +55,7 @@ function DayScreen({ date, setDate, diet }: {
   const plan = diet.data ?? null;
   const meals = plan ? mealsInTimeOrder(plan).filter((m) => plan.items.some((i) => i.meal === m.value)) : [];
   const doneMeals = new Set(d?.mealsDone.map((m) => m.meal) ?? []);
+  const mealPhotos = (meal: string) => d?.mealsDone.find((m) => m.meal === meal)?.photoUrls ?? [];
   const exercises = d?.workouts.flatMap((w) => w.items) ?? [];
   const exDone = exercises.filter((i) => i.completedAt).length;
   const total = exercises.length + meals.length;
@@ -68,10 +72,39 @@ function DayScreen({ date, setDate, diet }: {
     } finally { setBusy(null); }
   }
 
-  async function tickMeal(meal: string, on: boolean) {
+  // Tapping a meal that is not eaten yet first asks for photos of it; an eaten
+  // meal has a small camera button to add more photos later.
+  const [photoFor, setPhotoFor] = useState<{ meal: string; label: string; adding: boolean } | null>(null);
+
+  async function eatWithPhoto(meal: string, choice: MealPhotoChoice) {
+    if (choice === 'none') { await tickMeal(meal, true); return; }
+    setError(null);
+    try {
+      if (choice === 'camera' && Platform.OS !== 'web') {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) { setError('Allow the camera in your phone settings to take a meal photo.'); return; }
+      }
+      const room = Math.max(1, MAX_MEAL_PHOTOS - mealPhotos(meal).length);
+      const res = choice === 'camera'
+        ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7 })
+        // Gallery: pick several photos at once.
+        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7, allowsMultipleSelection: true, selectionLimit: room, orderedSelection: true });
+      const picked = (res.canceled ? [] : res.assets ?? []).slice(0, room);
+      if (!picked.length) return;
+      setBusy(meal);
+      const urls: string[] = [];
+      for (const asset of picked) urls.push(await uploadMealPhoto(asset));
+      await tickMeal(meal, true, urls);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Could not add the photo. Please try again.');
+      setBusy(null);
+    }
+  }
+
+  async function tickMeal(meal: string, on: boolean, photoUrls?: string[]) {
     setBusy(meal); setError(null);
     try {
-      const r = await todayApi.tickMeal(date, meal, on);
+      const r = await todayApi.tickMeal(date, meal, on, photoUrls);
       day.setData((cur) => (cur ? { ...cur, mealsDone: r.mealsDone } : cur));
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Could not save. Please try again.');
@@ -171,7 +204,7 @@ function DayScreen({ date, setDate, diet }: {
             const kcal = Math.round(items.reduce((n, i) => n + i.calories * i.servings, 0));
             const ok = doneMeals.has(m.value);
             return (
-              <Pressable key={m.value} disabled={!canTick || busy === m.value} onPress={() => tickMeal(m.value, !ok)}
+              <Pressable key={m.value} disabled={!canTick || busy === m.value} onPress={() => (ok ? tickMeal(m.value, false) : setPhotoFor({ meal: m.value, label: m.label, adding: false }))}
                 accessibilityRole="checkbox" accessibilityState={{ checked: ok }}
                 style={[st.card, { gap: 8, borderColor: ok ? GREEN + '77' : p.border, opacity: busy === m.value ? 0.5 : 1 }]}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -183,6 +216,13 @@ function DayScreen({ date, setDate, diet }: {
                     </Text>
                   </View>
                   {ok && <Text style={{ color: GREEN, fontWeight: '800', fontSize: 12.5 }}>Eaten</Text>}
+                  {ok && canTick && mealPhotos(m.value).length < MAX_MEAL_PHOTOS && (
+                    <Pressable onPress={() => setPhotoFor({ meal: m.value, label: m.label, adding: true })} hitSlop={8}
+                      accessibilityLabel={`Add photos of ${m.label}`}
+                      style={{ width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: p.elevated }}>
+                      <Ionicons name="camera-outline" size={18} color={p.accent} />
+                    </Pressable>
+                  )}
                 </View>
                 {items.map((i) => (
                   <View key={i.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 36 }}>
@@ -193,11 +233,21 @@ function DayScreen({ date, setDate, diet }: {
                     <Text style={{ color: p.textSecondary, fontSize: 12.5 }}>{scaled(i, i.servings).calories}</Text>
                   </View>
                 ))}
+                {ok && mealPhotos(m.value).length > 0 ? (
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginLeft: 36 }} contentContainerStyle={{ gap: 8 }}>
+                    {mealPhotos(m.value).map((url, n) => (
+                      <Image key={url + n} source={{ uri: url }} style={{ width: mealPhotos(m.value).length === 1 ? 220 : 130, height: 120, borderRadius: 12 }}
+                        contentFit="cover" cachePolicy="memory-disk" accessibilityLabel={`Photo ${n + 1} of ${m.label}`} />
+                    ))}
+                  </ScrollView>
+                ) : null}
               </Pressable>
             );
           })}
         </>
       )}
+      <MealPhotoSheet p={p} mealLabel={photoFor?.label ?? null} adding={!!photoFor?.adding} onClose={() => setPhotoFor(null)}
+        onChoose={(c) => { if (photoFor) void eatWithPhoto(photoFor.meal, c); }} />
     </Page>
   );
 }

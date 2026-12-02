@@ -15,7 +15,7 @@
 // Daily follow-up:
 //   GET    /api/today?userId=<id>|me&date=YYYY-MM-DD   that day's workouts, the nutrition plan with meal
 //                                                      times, and which meals were ticked
-//   PUT    /api/today/meals  { date, meal, done }       the user ticks a meal (only the user)
+//   PUT    /api/today/meals  { date, meal, done, photoUrls? }  the user ticks a meal, optionally adding photos of it (max 6)
 //   GET    /api/today/summary?userId=<id>|me&days=7     per day: exercises done / planned, meals done / planned
 
 import { Router } from 'express';
@@ -179,9 +179,12 @@ todayRouter.get('/', async (req, res) => {
   const { rows: w } = await query(
     `${WORKOUT_SELECT} WHERE w.user_id = $1 AND w.workout_date = $2 GROUP BY w.id, s.display_name, s.role ORDER BY w.created_at`,
     [userId, date]);
-  const { rows: logs } = await query('SELECT meal, done_at FROM meal_logs WHERE user_id = $1 AND log_date = $2', [userId, date]);
-  res.json({ date, workouts: w.map(toWorkout), mealsDone: logs.map((l) => ({ meal: l.meal, doneAt: l.done_at })) });
+  const { rows: logs } = await query('SELECT meal, done_at, photo_urls FROM meal_logs WHERE user_id = $1 AND log_date = $2', [userId, date]);
+  res.json({ date, workouts: w.map(toWorkout), mealsDone: logs.map(toMealDone) });
 });
+
+const MAX_MEAL_PHOTOS = 6;
+const toMealDone = (l) => ({ meal: l.meal, doneAt: l.done_at, photoUrls: l.photo_urls ?? [] });
 
 todayRouter.put('/meals', async (req, res) => {
   if (req.user.role !== 'client') throw forbidden('Only the user ticks their own meals.', 'not_your_plan');
@@ -193,13 +196,21 @@ todayRouter.put('/meals', async (req, res) => {
   }
   const meal = v.oneOf(b.meal, 'meal', MEALS);
   const done = v.boolean(b.done, 'done');
+  const photoUrls = b.photoUrls === undefined || b.photoUrls === null
+    ? [] : v.stringArray(b.photoUrls, 'photoUrls', { maxItems: MAX_MEAL_PHOTOS, maxLength: 2000 });
+  if (photoUrls.some((u) => !/^https?:\/\//i.test(u))) throw badRequest('Photos must be web addresses.', 'invalid_body');
   if (done) {
-    await query('INSERT INTO meal_logs (user_id, log_date, meal) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [req.user.id, date, meal]);
+    // New photos are added to the ones already there (at most MAX_MEAL_PHOTOS kept).
+    await query(
+      `INSERT INTO meal_logs (user_id, log_date, meal, photo_urls) VALUES ($1,$2,$3,$4)
+       ON CONFLICT (user_id, log_date, meal) DO UPDATE
+         SET photo_urls = (meal_logs.photo_urls || EXCLUDED.photo_urls)[1:$5]`,
+      [req.user.id, date, meal, photoUrls, MAX_MEAL_PHOTOS]);
   } else {
     await query('DELETE FROM meal_logs WHERE user_id = $1 AND log_date = $2 AND meal = $3', [req.user.id, date, meal]);
   }
-  const { rows } = await query('SELECT meal, done_at FROM meal_logs WHERE user_id = $1 AND log_date = $2', [req.user.id, date]);
-  res.json({ date, mealsDone: rows.map((l) => ({ meal: l.meal, doneAt: l.done_at })) });
+  const { rows } = await query('SELECT meal, done_at, photo_urls FROM meal_logs WHERE user_id = $1 AND log_date = $2', [req.user.id, date]);
+  res.json({ date, mealsDone: rows.map(toMealDone) });
 });
 
 todayRouter.get('/summary', async (req, res) => {
@@ -213,7 +224,10 @@ todayRouter.get('/summary', async (req, res) => {
      FROM workouts w JOIN workout_items i ON i.workout_id = w.id
      WHERE w.user_id = $1 AND w.workout_date BETWEEN $2 AND $3 GROUP BY w.workout_date`, [userId, from, to]);
   const { rows: meals } = await query(
-    'SELECT log_date AS date, count(*)::int AS done FROM meal_logs WHERE user_id = $1 AND log_date BETWEEN $2 AND $3 GROUP BY log_date',
+    `SELECT log_date AS date, count(*)::int AS done,
+            COALESCE((SELECT json_agg(json_build_object('meal', l2.meal, 'photoUrl', u))
+              FROM meal_logs l2, unnest(l2.photo_urls) AS u WHERE l2.user_id = $1 AND l2.log_date = meal_logs.log_date), '[]'::json) AS photos
+     FROM meal_logs WHERE user_id = $1 AND log_date BETWEEN $2 AND $3 GROUP BY log_date`,
     [userId, from, to]);
   const diet = await currentDiet(userId);
   const mealsPerDay = diet?.meals?.length ?? 0;
@@ -230,6 +244,7 @@ todayRouter.get('/summary', async (req, res) => {
       exercisesDone: e?.done ?? 0,
       mealsPlanned,
       mealsDone: Math.min(mealsPlanned || Infinity, meals.find((x) => x.date === date)?.done ?? 0),
+      mealPhotos: meals.find((x) => x.date === date)?.photos ?? [],
     });
   }
   res.json({ days: out });

@@ -113,6 +113,11 @@ uploadsRouter.post('/chat-audio', receiveFile(15), async (req, res) => {
   res.status(201).json(await store(req, 'chat_audio', ['audio']));
 });
 
+// A photo of a meal the user ate (Today → meals).
+uploadsRouter.post('/meal-photo', receiveFile(10), async (req, res) => {
+  res.status(201).json(await store(req, 'meal_photos', ['image']));
+});
+
 uploadsRouter.post('/progress-photo', receiveFile(10), async (req, res) => {
   res.status(201).json(await store(req, 'progress_photos', ['image']));
 });

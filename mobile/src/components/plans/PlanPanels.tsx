@@ -3,9 +3,11 @@
 //    with "Create / Edit weekly plan"
 //  - FollowUpPanel: the last 7 days — exercises and meals done vs planned
 
-import { Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useApi } from '@/lib/useApi';
+import { MEALS } from '@/lib/nutrition';
 import { WEEKDAYS_SHORT, dayLabel, todayApi, weeklyApi } from '@/lib/workouts';
 import { Notice, type Palette } from '@/components/ui/UI';
 import { Loading, Muted, Panel } from '@/components/staff/DashboardUI';
@@ -45,6 +47,8 @@ export function WeeklyPlanPanel({ p, userId, active }: { p: Palette; userId: str
   );
 }
 
+const mealName = (m: string) => MEALS.find((x) => x.value === m)?.label ?? m;
+
 export function FollowUpPanel({ p, userId }: { p: Palette; userId: string }) {
   const data = useApi(() => todayApi.summary(userId, 7));
   const days = data.data ?? [];
@@ -81,6 +85,20 @@ export function FollowUpPanel({ p, userId }: { p: Palette; userId: string }) {
             ))}
           </View>
           <Muted>Gold = exercises ticked · green = meals ticked. Empty = nothing planned that day.</Muted>
+          {days.some((d) => d.mealPhotos?.length) && (
+            <View style={{ gap: 8 }}>
+              <Text style={{ color: p.text, fontSize: 14, fontWeight: '800' }}>Meal photos</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+                {[...days].reverse().flatMap((d) => (d.mealPhotos ?? []).map((ph, n) => (
+                  <View key={`${d.date}-${ph.meal}-${n}`} style={{ width: 110, gap: 4 }}>
+                    <Image source={{ uri: ph.photoUrl }} style={{ width: 110, height: 90, borderRadius: 10 }} contentFit="cover" cachePolicy="memory-disk" />
+                    <Text style={{ color: p.text, fontSize: 12, fontWeight: '700' }} numberOfLines={1}>{mealName(ph.meal)}</Text>
+                    <Text style={{ color: p.textSecondary, fontSize: 11 }}>{dayLabel(d.date)}</Text>
+                  </View>
+                )))}
+              </ScrollView>
+            </View>
+          )}
         </View>
       )}
     </Panel>

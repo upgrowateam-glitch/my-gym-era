@@ -1,6 +1,7 @@
 // Phase 5: workout video library + workouts sent to users.
 // Types, labels and server calls. The server checks who may do what.
 
+import { Platform } from 'react-native';
 import { api } from './api';
 import { cachedFetch, invalidateApiCache } from './useApi';
 import { uploadInPieces, type PickedFile } from './upload';
@@ -226,7 +227,14 @@ export interface WeeklyPlan {
   id: string; userId: string; sentBy: string | null; sentByName: string | null; title: string;
   startDate: string; weeks: number; endDate: string; note: string; days: PlanDay[]; createdAt: string;
 }
-export interface DaySummary { date: string; exercisesPlanned: number; exercisesDone: number; mealsPlanned: number; mealsDone: number }
+/** A meal ticked as eaten, with photos of it (several allowed, max 6). */
+export interface MealDone { meal: string; doneAt: string; photoUrls?: string[] }
+export const MAX_MEAL_PHOTOS = 6;
+export interface DaySummary {
+  date: string; exercisesPlanned: number; exercisesDone: number; mealsPlanned: number; mealsDone: number;
+  /** Photos of eaten meals that day. */
+  mealPhotos?: { meal: string; photoUrl: string }[];
+}
 
 export const weeklyApi = {
   of: (userId: string) => api.get<{ current: WeeklyPlan | null; history: WeeklyPlan[] }>('/api/weekly-plans', { userId }),
@@ -246,14 +254,30 @@ export const weeklyApi = {
 
 export const todayApi = {
   day: (userId: string, date: string) =>
-    api.get<{ date: string; workouts: Workout[]; mealsDone: { meal: string; doneAt: string }[] }>('/api/today', { userId, date }),
-  tickMeal: async (date: string, meal: string, done: boolean) => {
-    const res = await api.put<{ date: string; mealsDone: { meal: string; doneAt: string }[] }>('/api/today/meals', { date, meal, done });
+    api.get<{ date: string; workouts: Workout[]; mealsDone: MealDone[] }>('/api/today', { userId, date }),
+  /** photoUrls: photos of what was eaten, added to any already saved (optional). */
+  tickMeal: async (date: string, meal: string, done: boolean, photoUrls?: string[]) => {
+    const res = await api.put<{ date: string; mealsDone: MealDone[] }>('/api/today/meals', { date, meal, done, ...(photoUrls?.length ? { photoUrls } : {}) });
     invalidateApiCache('today:');
     return res;
   },
   summary: (userId: string, days = 7) => api.get<{ days: DaySummary[] }>('/api/today/summary', { userId, days }).then((r) => r.days),
 };
+
+/** Uploads a photo of an eaten meal; returns its web address. */
+export async function uploadMealPhoto(file: PickedFile): Promise<string> {
+  const form = new FormData();
+  const name = file.fileName ?? 'meal.jpg';
+  const type = file.mimeType ?? 'image/jpeg';
+  if (Platform.OS === 'web') {
+    const blob = file.file ?? await (await fetch(file.uri)).blob();
+    form.append('file', blob, name);
+  } else {
+    form.append('file', { uri: file.uri, name, type } as never);
+  }
+  const res = await api.upload<{ url: string }>('/api/uploads/meal-photo', form);
+  return res.url;
+}
 
 /** Uploads a picked video or picture (workout videos, food photos); returns its web address. */
 export function uploadFile(
