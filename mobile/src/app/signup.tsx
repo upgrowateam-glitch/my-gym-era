@@ -1,13 +1,13 @@
 // Sign-up page (new User account) — gym photo background (assets/auth/signup-bg.jpg)
 // with gold accents, like the login page.
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Redirect, router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { homeRouteFor, useAuth } from '@/lib/auth';
-import { ApiError } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import { fitzone as c, font } from '@/theme/colors';
 import { useFitZoneFonts } from '@/lib/fonts';
 import {
@@ -28,6 +28,17 @@ export default function SignupScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const [requireApproval, setRequireApproval] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    api.get<{ requireApproval: boolean }>('/api/auth/signup-policy')
+      .then((res) => {
+        if (active) setRequireApproval(!!res.requireApproval);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   if (user) return <Redirect href={homeRouteFor(user)} />;
   const width = Math.min(screenW, 460);
@@ -47,7 +58,13 @@ export default function SignupScreen() {
     setBusy(true);
     setError(null);
     try {
-      await register(name.trim(), email.trim(), password);
+      const res = await register(name.trim(), email.trim(), password);
+      if (res.pendingApproval) {
+        setName('');
+        setPassword('');
+        setInfo(res.message || 'Signup request submitted. Your account will be created once an admin approves it.');
+        return;
+      }
       // Account created: sign in on the login page (email filled in); the fitness
       // profile form then opens after that first sign-in.
       router.replace({ pathname: '/login', params: { email: email.trim(), created: '1' } });
@@ -80,6 +97,9 @@ export default function SignupScreen() {
 
                 {error && <Message text={error} />}
                 {info && <Message text={info} kind="info" />}
+                {!info && requireApproval && (
+                  <Message text="Admin approval is required: your account will be created once an admin approves your request." kind="info" />
+                )}
 
                 <GlowCard>
                   <AuthField icon="person-outline" placeholder="Full Name" autoCapitalize="words"
@@ -88,7 +108,7 @@ export default function SignupScreen() {
                     autoComplete="email" value={email} onChangeText={setEmail} />
                   <AuthField icon="lock-closed-outline" placeholder={`Password (min. ${MIN_PASSWORD} characters)`} secure
                     autoComplete="new-password" value={password} onChangeText={setPassword} onSubmitEditing={submit} />
-                  <PrimaryButton label="Create Account" icon="arrow-forward" onPress={submit} loading={busy} />
+                  <PrimaryButton label={requireApproval ? 'Request Account' : 'Create Account'} icon="arrow-forward" onPress={submit} loading={busy} />
                 </GlowCard>
 
                 <OrDivider />

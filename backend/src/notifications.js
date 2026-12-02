@@ -12,6 +12,7 @@ export const NOTIFICATION_TYPES = [
   'workout_reminder',
   'profile_reminder',
   'missed_call',
+  'signup_request',
 ];
 
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';

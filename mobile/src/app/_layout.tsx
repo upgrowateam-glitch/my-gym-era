@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { Platform } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -25,6 +26,27 @@ function PushNotificationManager() {
 
 export default function RootLayout() {
   useFitZoneFonts(); // starts loading the Outfit font straight away
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    let meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+    if (!meta) {
+      meta = document.createElement('meta');
+      meta.name = 'viewport';
+      document.head.appendChild(meta);
+    }
+    meta.content = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover';
+
+    if (!document.getElementById('shamfit-responsive-runtime')) {
+      const style = document.createElement('style');
+      style.id = 'shamfit-responsive-runtime';
+      style.textContent =
+        'html,body,#root{width:100%;max-width:100%;height:100dvh;overflow:hidden;touch-action:manipulation;-webkit-text-size-adjust:100%;overscroll-behavior:none;}' +
+        '*,*::before,*::after{box-sizing:border-box;touch-action:manipulation;}' +
+        '@media (pointer: coarse){input,textarea,select{font-size:16px !important;}}';
+      document.head.appendChild(style);
+    }
+  }, []);
 
   return (
     <SafeAreaProvider>

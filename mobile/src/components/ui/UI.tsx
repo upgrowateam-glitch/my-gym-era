@@ -4,7 +4,7 @@
 
 import { useState, type ReactNode } from 'react';
 import {
-  ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, TextInput, View,
+  ActivityIndicator, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, TextInput, View,
   type TextInputProps, type ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -49,7 +49,7 @@ export function Page({ p, kicker, title, right, children, onRefresh, refreshing,
         refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={p.accent} /> : undefined}
       >
         <View style={styles.header}>
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
             {kicker && <Text style={[styles.kicker, { color: p.accent }]}>{kicker}</Text>}
             <Text style={[styles.title, { color: p.text }]}>{title}</Text>
           </View>
@@ -233,20 +233,20 @@ const styles = StyleSheet.create({
   kicker: { fontSize: 12, fontWeight: '800', letterSpacing: 2.5 },
   title: { fontSize: 26, fontWeight: '800', marginTop: 2 },
   card: { borderRadius: 18, borderWidth: 1, padding: 16, gap: 12 },
-  sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 6 },
-  section: { fontSize: 12, fontWeight: '800', letterSpacing: 1.5, textTransform: 'uppercase' },
-  stat: { flex: 1, minWidth: 140, borderRadius: 18, borderWidth: 1, padding: 14, gap: 4 },
+  sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 6 },
+  section: { fontSize: 12, fontWeight: '800', letterSpacing: 1.5, textTransform: 'uppercase', flexShrink: 1 },
+  stat: { flex: 1, minWidth: 130, borderRadius: 18, borderWidth: 1, padding: 14, gap: 4 },
   statValue: { fontSize: 26, fontWeight: '800' },
   statLabel: { fontSize: 12.5 },
   btn: {
     minHeight: 50, borderRadius: 16, borderWidth: 1, paddingHorizontal: 16,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, flexShrink: 1,
   },
   btnSmall: { minHeight: 38, borderRadius: 12, paddingHorizontal: 12 },
-  btnText: { fontSize: 15.5, fontWeight: '700' },
+  btnText: { fontSize: 15.5, fontWeight: '700', flexShrink: 1, textAlign: 'center' },
   label: { fontSize: 12.5, fontWeight: '700', letterSpacing: 0.3 },
   field: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, minHeight: 50 },
-  input: { flex: 1, fontSize: 15.5, paddingVertical: 12, outlineStyle: 'none' } as never,
+  input: { flex: 1, minWidth: 0, fontSize: Platform.OS === 'web' ? 16 : 15.5, paddingVertical: 12, outlineStyle: 'none' } as never,
   fieldError: { color: '#EF9A9A', fontSize: 12.5 },
   toggleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 4 },
   toggleTitle: { fontSize: 15, fontWeight: '600' },

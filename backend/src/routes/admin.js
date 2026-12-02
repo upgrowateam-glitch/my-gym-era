@@ -10,12 +10,12 @@
 // PATCH /api/users/:userId { isArchived } / { permissions } (routes/users.js).
 
 import { Router } from 'express';
-import { query } from '../db.js';
-import { requireAuth, requireRole } from '../middleware/auth.js';
+import { query, withTransaction } from '../db.js';
+import { requireAuth, requirePermission, requireRole } from '../middleware/auth.js';
 import { USER_COLUMNS, TRAINER_NAME_COLUMN, toPublicUser } from '../users/userModel.js';
 import { SELECT_INVITATION, toInvitation } from './invitations.js';
 import * as v from '../validate.js';
-import { badRequest, forbidden } from '../errors.js';
+import { badRequest, conflict, forbidden, notFound } from '../errors.js';
 import { canActAsTrainer, hasPermission, normaliseWhatsapp } from '../users/userModel.js';
 import { getSetting, setSetting } from '../settings.js';
 import { loadClientProgressSummaries } from './progress.js';
@@ -138,8 +138,16 @@ adminRouter.post('/trainers/:id/move-users', async (req, res) => {
 // in one request. Only real numbers from the database.
 // ── App settings (Super Admin only) ─────────────────────────────────────────
 // supportWhatsapp: shown to deactivated users on the sign-in page.
+// requireSignupApproval: whether user self-signups wait for admin approval before creating an account.
+const readSignupApproval = async () => Boolean(await getSetting('require_signup_approval', false));
+
 adminRouter.get('/settings', requireRole('super_admin'), async (_req, res) => {
-  res.json({ settings: { supportWhatsapp: await getSetting('support_whatsapp') } });
+  res.json({
+    settings: {
+      supportWhatsapp: await getSetting('support_whatsapp'),
+      requireSignupApproval: await readSignupApproval(),
+    },
+  });
 });
 
 adminRouter.put('/settings', requireRole('super_admin'), async (req, res) => {
@@ -151,7 +159,120 @@ adminRouter.put('/settings', requireRole('super_admin'), async (req, res) => {
     }
     await setSetting('support_whatsapp', number, req.user.id);
   }
-  res.json({ settings: { supportWhatsapp: await getSetting('support_whatsapp') } });
+  if (req.body.requireSignupApproval !== undefined) {
+    const enabled = v.boolean(req.body.requireSignupApproval, 'requireSignupApproval');
+    await setSetting('require_signup_approval', enabled, req.user.id);
+  }
+  res.json({
+    settings: {
+      supportWhatsapp: await getSetting('support_whatsapp'),
+      requireSignupApproval: await readSignupApproval(),
+    },
+  });
+});
+
+// ── Signup approval setting & pending signup queue ──────────────────────────
+const toSignupRequest = (r) => ({
+  id: r.id,
+  email: r.email,
+  displayName: r.display_name,
+  status: r.status,
+  reviewedBy: r.reviewed_by ?? null,
+  reviewedAt: r.reviewed_at ?? null,
+  createdUserId: r.created_user_id ?? null,
+  createdAt: r.created_at,
+});
+
+adminRouter.get('/signup-policy', requirePermission('view_users'), async (_req, res) => {
+  res.json({ requireApproval: await readSignupApproval() });
+});
+
+adminRouter.put('/signup-policy', requirePermission('view_users'), async (req, res) => {
+  v.jsonObject(req.body, 'body');
+  const requireApproval = v.boolean(req.body.requireApproval, 'requireApproval');
+  await setSetting('require_signup_approval', requireApproval, req.user.id);
+  res.json({ requireApproval });
+});
+
+adminRouter.get('/signup-requests', requirePermission('view_users'), async (req, res) => {
+  const status = req.query.status === undefined
+    ? 'pending'
+    : v.oneOf(req.query.status, 'status', ['pending', 'approved', 'rejected', 'all']);
+  const where = status === 'all' ? '' : 'WHERE status = $1';
+  const params = status === 'all' ? [] : [status];
+  const [{ rows }, countQ, requireApproval] = await Promise.all([
+    query(
+      `SELECT id, email, display_name, status, reviewed_by, reviewed_at, created_user_id, created_at
+       FROM signup_requests ${where} ORDER BY created_at DESC`,
+      params,
+    ),
+    query(`SELECT count(*)::int AS n FROM signup_requests WHERE status = 'pending'`),
+    readSignupApproval(),
+  ]);
+  res.json({
+    requests: rows.map(toSignupRequest),
+    pendingCount: countQ.rows[0].n,
+    requireApproval,
+  });
+});
+
+adminRouter.post('/signup-requests/:id/approve', requirePermission('view_users'), async (req, res) => {
+  const id = v.string(req.params.id, 'id', { max: 128, allowEmpty: false });
+  const { user, request } = await withTransaction(async (client) => {
+    const { rows: reqRows } = await client.query('SELECT * FROM signup_requests WHERE id = $1 FOR UPDATE', [id]);
+    const sr = reqRows[0];
+    if (!sr) throw notFound('Signup request not found.', 'request_not_found');
+    if (sr.status !== 'pending') throw conflict('This signup request was already reviewed.', 'already_reviewed');
+
+    const existing = await client.query('SELECT 1 FROM users WHERE lower(email) = $1', [sr.email.toLowerCase()]);
+    if (existing.rowCount > 0) throw conflict('An account with this email already exists.', 'email_in_use');
+
+    const { rows: createdRows } = await client.query(
+      `INSERT INTO users (email, password_hash, display_name, role, profile_completed, status)
+       VALUES ($1, $2, $3, 'client', false, 'active')
+       RETURNING ${USER_COLUMNS}`,
+      [sr.email.toLowerCase(), sr.password_hash, sr.display_name],
+    );
+    const createdUser = createdRows[0];
+
+    const { rows: updatedReqRows } = await client.query(
+      `UPDATE signup_requests
+       SET status = 'approved', reviewed_by = $1, reviewed_at = now(), created_user_id = $2
+       WHERE id = $3
+       RETURNING id, email, display_name, status, reviewed_by, reviewed_at, created_user_id, created_at`,
+      [req.user.id, createdUser.id, id],
+    );
+    return { user: createdUser, request: updatedReqRows[0] };
+  });
+
+  await createNotification({
+    userId: user.id,
+    type: 'profile_reminder',
+    title: 'Account approved!',
+    body: 'Your ShamFit account has been approved. Complete your fitness profile to begin.',
+    link: '/profile-setup',
+    meta: { requestId: request.id },
+  });
+
+  res.json({ user: toPublicUser(user), request: toSignupRequest(request) });
+});
+
+adminRouter.post('/signup-requests/:id/reject', requirePermission('view_users'), async (req, res) => {
+  const id = v.string(req.params.id, 'id', { max: 128, allowEmpty: false });
+  const { rows } = await query(
+    `UPDATE signup_requests
+     SET status = 'rejected', reviewed_by = $1, reviewed_at = now()
+     WHERE id = $2 AND status = 'pending'
+     RETURNING id, email, display_name, status, reviewed_by, reviewed_at, created_user_id, created_at`,
+    [req.user.id, id],
+  );
+  if (rows[0]) {
+    res.json({ request: toSignupRequest(rows[0]) });
+    return;
+  }
+  const existing = await query('SELECT status FROM signup_requests WHERE id = $1', [id]);
+  if (existing.rowCount === 0) throw notFound('Signup request not found.', 'request_not_found');
+  throw conflict('This signup request was already reviewed.', 'already_reviewed');
 });
 
 adminRouter.get('/progress', async (req, res) => {

@@ -4,16 +4,18 @@
 // Computer / tablet: a table (tap a row for the full profile and actions).
 // Phone: cards with the actions on each card. The server checks every action.
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, Switch, Text, View, type LayoutChangeEvent } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { api, ApiError } from '@/lib/api';
+import { confirm } from '@/lib/confirm';
+import { subscribeChatEvent } from '@/lib/socket';
 import { useApi } from '@/lib/useApi';
 import { assignTrainer, setAccountActive } from '@/lib/userActions';
-import type { TrainerSummary, User } from '@/lib/types';
+import type { SignupRequest, TrainerSummary, User } from '@/lib/types';
 import { TrainerAssign } from './TrainerAssign';
-import { Avatar, Badge, Card, Empty, Field, Notice, ToggleRow, type Palette } from './ui/UI';
+import { Avatar, Badge, Button, Card, Empty, Field, Notice, ToggleRow, type Palette } from './ui/UI';
 import { Filters, initialFilters, matches, type FilterSection, type FilterValue } from './filters/Filters';
 import { Kpi, KpiRow, shortDate } from './staff/DashboardUI';
 
@@ -32,9 +34,17 @@ export function UsersManager({ p, canToggle }: { p: Palette; canToggle: boolean 
   const [assignOpenId, setAssignOpenId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const [togglingPolicy, setTogglingPolicy] = useState(false);
+  const [reviewingId, setReviewingId] = useState<string | null>(null);
 
   const list = useApi(() => api.get<{ users: User[] }>('/api/users', { role: 'client' }).then((r) => r.users));
   const trainers = useApi(() => api.get<{ trainers: TrainerSummary[] }>('/api/admin/trainers', { scope: 'all', assignable: 'true' }).then((r) => r.trainers));
+  const signups = useApi(() => api.get<{ requests: SignupRequest[]; requireApproval: boolean }>('/api/admin/signup-requests', { status: 'pending' }));
+
+  const reloadSignups = signups.reload;
+  useEffect(() => {
+    return subscribeChatEvent('notification:new', () => { void reloadSignups(); });
+  }, [reloadSignups]);
 
   const users = list.data ?? [];
   const sections: FilterSection[] = [
@@ -100,6 +110,61 @@ export function UsersManager({ p, canToggle }: { p: Palette; canToggle: boolean 
     if (r.info) setInfo(r.info);
   }, 'Could not update the account.');
 
+  const requireApproval = !!signups.data?.requireApproval;
+  const pendingRequests = signups.data?.requests ?? [];
+
+  async function toggleApprovalPolicy(next: boolean) {
+    setTogglingPolicy(true);
+    setError(null);
+    setInfo(null);
+    try {
+      const r = await api.put<{ requireApproval: boolean }>('/api/admin/signup-policy', { requireApproval: next });
+      signups.setData((cur) => ({ requests: cur?.requests ?? [], requireApproval: r.requireApproval }));
+      setInfo(r.requireApproval
+        ? 'Signup approval enabled: new signups will wait for an admin before creating an account.'
+        : 'Signup approval turned off: new signups create accounts immediately.');
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Could not update signup approval setting.');
+    } finally {
+      setTogglingPolicy(false);
+    }
+  }
+
+  async function approveSignup(reqItem: SignupRequest) {
+    setReviewingId(reqItem.id);
+    setError(null);
+    setInfo(null);
+    try {
+      const r = await api.post<{ user: User; request: SignupRequest }>(`/api/admin/signup-requests/${reqItem.id}/approve`, {});
+      signups.setData((cur) => (cur ? { ...cur, requests: cur.requests.filter((x) => x.id !== reqItem.id) } : cur));
+      list.setData((cur) => [r.user, ...(cur ?? []).filter((x) => x.uid !== r.user.uid)]);
+      setInfo(`Approved! ${r.user.displayName || r.user.email}'s account is created.`);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Could not approve this signup.');
+    } finally {
+      setReviewingId(null);
+    }
+  }
+
+  async function rejectSignup(reqItem: SignupRequest) {
+    const label = reqItem.displayName || reqItem.email;
+    if (!(await confirm(`Reject ${label}?`, 'Their signup request will be declined and no account will be created.', 'Reject', { tone: 'danger' }))) {
+      return;
+    }
+    setReviewingId(reqItem.id);
+    setError(null);
+    setInfo(null);
+    try {
+      await api.post(`/api/admin/signup-requests/${reqItem.id}/reject`, {});
+      signups.setData((cur) => (cur ? { ...cur, requests: cur.requests.filter((x) => x.id !== reqItem.id) } : cur));
+      setInfo(`Rejected signup request for ${label}.`);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Could not reject this signup.');
+    } finally {
+      setReviewingId(null);
+    }
+  }
+
   // The total cards set the matching filter.
   const pick = (patch: FilterValue) => setFilters({ ...initialFilters(sections), sort: filters.sort, ...patch });
 
@@ -122,7 +187,57 @@ export function UsersManager({ p, canToggle }: { p: Palette; canToggle: boolean 
 
       <Filters p={p} sections={sections} value={filters} onChange={setFilters} count={(v) => apply(v).length} />
 
-      {(error || list.error || trainers.error) && <Notice text={(error ?? list.error ?? trainers.error)!} />}
+      <Card p={p} style={{ gap: 12 }}>
+        <ToggleRow
+          p={p}
+          title="Admin approval for signup"
+          detail={requireApproval
+            ? 'On: new user signups wait here until an admin approves and creates their account.'
+            : 'Off: users can create accounts and sign in right away.'}
+          value={requireApproval}
+          onChange={(v) => { void toggleApprovalPolicy(v); }}
+          disabled={togglingPolicy || signups.loading}
+        />
+        {pendingRequests.length > 0 && (
+          <View style={{ gap: 10, borderTopWidth: 1, borderTopColor: p.border, paddingTop: 12 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <Text style={{ color: p.text, fontSize: 14, fontWeight: '800' }}>Pending signup approvals</Text>
+              <Badge label={`${pendingRequests.length} pending`} tone="pending" />
+            </View>
+            {pendingRequests.map((reqItem) => {
+              const busy = reviewingId === reqItem.id;
+              return (
+                <View key={reqItem.id} style={{
+                  borderWidth: 1, borderColor: p.border, borderRadius: 14, padding: 12, gap: 10,
+                  backgroundColor: p.elevated, opacity: busy ? 0.6 : 1,
+                }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    <Avatar p={p} name={reqItem.displayName || reqItem.email} size={36} />
+                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                      <Text style={{ color: p.text, fontSize: 14.5, fontWeight: '800' }} numberOfLines={1}>
+                        {reqItem.displayName || '—'}
+                      </Text>
+                      <Text style={{ color: p.textSecondary, fontSize: 12.5 }} numberOfLines={1}>
+                        {reqItem.email} · {shortDate(reqItem.createdAt)}
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                    <Button p={p} small label="Approve" icon="checkmark-circle-outline"
+                      loading={busy} onPress={() => { void approveSignup(reqItem); }} />
+                    <Button p={p} small kind="danger" label="Reject" icon="close-circle-outline"
+                      disabled={busy} onPress={() => { void rejectSignup(reqItem); }} />
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        )}
+      </Card>
+
+      {(error || list.error || trainers.error || signups.error) && (
+        <Notice text={(error ?? list.error ?? trainers.error ?? signups.error)!} />
+      )}
       {info && <Notice kind="info" text={info} />}
       {list.data && (
         <Text style={{ color: p.textSecondary, fontSize: 13 }}>
@@ -139,7 +254,7 @@ export function UsersManager({ p, canToggle }: { p: Palette; canToggle: boolean 
         <Card key={u.uid} p={p} style={{ gap: 10, opacity: busyId === u.uid ? 0.6 : 1 }}>
           <Pressable onPress={() => router.push(`/member/${u.uid}`)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <Avatar p={p} name={u.displayName || u.email} />
-            <View style={{ flex: 1, gap: 2 }}>
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
               <Text style={{ color: p.text, fontSize: 15.5, fontWeight: '800' }} numberOfLines={1}>{u.displayName || '—'}</Text>
               <Text style={{ color: p.textSecondary, fontSize: 12.5 }} numberOfLines={1}>
                 {u.email}{u.whatsapp ? ` · ${u.whatsapp}` : ''}

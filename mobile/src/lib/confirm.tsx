@@ -89,12 +89,12 @@ export function ConfirmHost() {
             <Pressable onPress={() => close('ok')} accessibilityRole="button"
               style={({ pressed }) => [st.button, three && st.full, { backgroundColor: t.color }, pressed && { opacity: 0.85 }]}>
               {req.tone === 'whatsapp' && <Ionicons name="logo-whatsapp" size={18} color={t.on} />}
-              <Text style={[st.okText, { color: t.on }]} numberOfLines={1}>{req.okLabel}</Text>
+              <Text style={[st.okText, { color: t.on }]} numberOfLines={1} adjustsFontSizeToFit>{req.okLabel}</Text>
             </Pressable>
             {three && (
               <Pressable onPress={() => close('alt')} accessibilityRole="button"
                 style={({ pressed }) => [st.button, st.full, { borderWidth: 1, borderColor: alt.color }, pressed && { opacity: 0.85 }]}>
-                <Text style={[st.okText, { color: alt.color }]} numberOfLines={1}>{req.altLabel}</Text>
+                <Text style={[st.okText, { color: alt.color }]} numberOfLines={1} adjustsFontSizeToFit>{req.altLabel}</Text>
               </Pressable>
             )}
             {!req.hideCancel && three && <CancelButton full onPress={() => close('cancel')} />}
@@ -125,7 +125,7 @@ const st = StyleSheet.create({
   message: { color: c.textSecondary, fontFamily: font.regular, fontSize: 14.5, lineHeight: 21, textAlign: 'center' },
   buttons: { flexDirection: 'row', gap: 10, marginTop: 12, alignSelf: 'stretch' },
   button: {
-    flex: 1, height: 48, borderRadius: 24, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center',
+    flex: 1, minWidth: 0, height: 48, borderRadius: 24, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center',
     paddingHorizontal: 12,
   },
   full: { flex: 0, alignSelf: 'stretch' },

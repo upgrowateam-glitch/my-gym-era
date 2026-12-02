@@ -23,6 +23,7 @@ const TYPE_META: Record<NotificationType, { icon: IconName; color: string; label
   workout_reminder: { icon: 'alarm-outline', color: '#F59E0B', label: 'Reminder' },
   profile_reminder: { icon: 'clipboard-outline', color: '#F87171', label: 'Profile' },
   missed_call: { icon: 'call-outline', color: '#EF4444', label: 'Missed call' },
+  signup_request: { icon: 'person-add-outline', color: '#FBBF24', label: 'Signup' },
 };
 
 function relativeTime(iso: string): string {

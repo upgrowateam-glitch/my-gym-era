@@ -99,6 +99,47 @@ async function run() {
   check('archived user cannot log in → 403', archLogin.status === 403 && archLogin.data?.code === 'account_archived');
   check('archived user\'s existing token is rejected → 403',
     (await api('GET', '/api/auth/me', { token })).status === 403);
+
+  console.log('Admin approval signup');
+  const adminToken = (await api('POST', '/api/auth/login', { body: { email: users.admin.email, password: TEST_PASSWORD } })).data.token;
+  await query(`UPDATE users SET permissions = array_append(permissions, 'view_users') WHERE id = $1`, [users.admin.id]);
+  const prevSetting = await query(`SELECT value FROM app_settings WHERE key = 'require_signup_approval'`);
+  try {
+    const policyOn = await api('PUT', '/api/admin/signup-policy', { token: adminToken, body: { requireApproval: true } });
+    check('admin enables signup approval → 200', policyOn.status === 200 && policyOn.data?.requireApproval === true);
+
+    const pendingEmail = `${TAG}-pending@test.local`;
+    const req1 = await api('POST', '/api/auth/register', { body: { email: pendingEmail, password: 'first123', displayName: 'Pending User' } });
+    check('register with approval on → 202 pendingApproval', req1.status === 202 && req1.data?.pendingApproval === true && !!req1.data?.request?.id);
+
+    const userBefore = await query('SELECT 1 FROM users WHERE lower(email) = $1', [pendingEmail]);
+    check('account is NOT created in users before approval', userBefore.rowCount === 0);
+
+    const pendingLogin = await api('POST', '/api/auth/login', { body: { email: pendingEmail, password: 'first123' } });
+    check('pending user cannot log in yet → 403 signup_pending', pendingLogin.status === 403 && pendingLogin.data?.code === 'signup_pending');
+
+    const dupPending = await api('POST', '/api/auth/register', { body: { email: pendingEmail, password: 'first123' } });
+    check('duplicate pending signup → 409', dupPending.status === 409);
+
+    const approve = await api('POST', `/api/admin/signup-requests/${req1.data.request.id}/approve`, { token: adminToken, body: {} });
+    check('admin approves signup → creates user account', approve.status === 200 && approve.data?.user?.email === pendingEmail);
+
+    const loginAfter = await api('POST', '/api/auth/login', { body: { email: pendingEmail, password: 'first123' } });
+    check('approved user can now log in → 200', loginAfter.status === 200 && !!loginAfter.data?.token);
+
+    const rejEmail = `${TAG}-rejected@test.local`;
+    const req2 = await api('POST', '/api/auth/register', { body: { email: rejEmail, password: 'first123', displayName: 'Rejected User' } });
+    const reject = await api('POST', `/api/admin/signup-requests/${req2.data.request.id}/reject`, { token: adminToken, body: {} });
+    check('admin rejects signup → 200', reject.status === 200 && reject.data?.request?.status === 'rejected');
+    const userRejected = await query('SELECT 1 FROM users WHERE lower(email) = $1', [rejEmail]);
+    check('rejected user is NOT created in users', userRejected.rowCount === 0);
+  } finally {
+    if (prevSetting.rowCount > 0) {
+      await query(`UPDATE app_settings SET value = $1 WHERE key = 'require_signup_approval'`, [JSON.stringify(prevSetting.rows[0].value)]);
+    } else {
+      await query(`DELETE FROM app_settings WHERE key = 'require_signup_approval'`);
+    }
+  }
 }
 
 const server = createApp().listen(0);
@@ -111,6 +152,7 @@ try {
   failed++;
   console.error(`Test run crashed: ${err.message}`);
 } finally {
+  await query('DELETE FROM signup_requests WHERE email LIKE $1', [`${TAG}%`]);
   await query('DELETE FROM users WHERE email LIKE $1', [`${TAG}%`]);
   server.close();
   await closePool();

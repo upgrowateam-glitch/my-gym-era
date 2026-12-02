@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
-  AppState, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View,
+  AppState, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, Text, TextInput, View,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
@@ -397,8 +397,13 @@ function ChatScreen({ id, initialTopic, initialTab }: {
     setCalling(true);
     try {
       if (!(await ensureMicPermission())) {
-        await confirm('Microphone needed', 'Allow ShamFit to use the microphone so the other person can hear you.',
-          'OK', { hideCancel: true, icon: 'mic-off-outline' });
+        const openSettings = await confirm(
+          'Microphone needed',
+          'Allow ShamFit to use the microphone so the other person can hear you.',
+          Platform.OS === 'web' ? 'OK' : 'Open Settings',
+          { hideCancel: Platform.OS === 'web', icon: 'mic-off-outline' },
+        );
+        if (openSettings && Platform.OS !== 'web') void Linking.openSettings();
         return;
       }
       const { call, media } = await callsApi.start(targetUserId);
@@ -423,7 +428,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
   };
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: p.bg }} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={{ flex: 1, width: '100%', backgroundColor: p.bg }} edges={['top', 'left', 'right']}>
       <View
         onLayout={(e) => {
           const h = e.nativeEvent.layout.height;
@@ -434,7 +439,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
             setAndroidKbPad(calcAndroidKbPad(closedHeightRef.current, h, kbHeightRef.current, insets.bottom));
           }
         }}
-        style={{ flex: 1, paddingBottom: kbOpen ? (Platform.OS === 'android' ? androidKbPad : 0) : insets.bottom }}
+        style={{ flex: 1, width: '100%', paddingBottom: kbOpen ? (Platform.OS === 'android' ? androidKbPad : 0) : insets.bottom }}
       >
       <KeyboardAvoidingView style={{ flex: 1, width: '100%', maxWidth: 860, alignSelf: 'center' }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -446,9 +451,9 @@ function ChatScreen({ id, initialTopic, initialTab }: {
               <Ionicons name="chevron-back" size={24} color={p.accent} />
             </Pressable>
             <Avatar p={p} name={title} size={38} />
-            <View style={{ flex: 1 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={{ color: p.text, fontSize: 16.5, fontWeight: '800' }} numberOfLines={1}>{title}</Text>
-              <Text style={{
+              <Text numberOfLines={1} style={{
                 color: tab === 'chat' && otherOnline ? TYPING_GREEN : p.textSecondary,
                 fontSize: 12,
                 fontWeight: tab === 'chat' && otherOnline ? '700' : '400',
@@ -513,7 +518,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
                   placeholderTextColor={p.textSecondary + '99'}
                   selectionColor={p.accent}
                   autoFocus
-                  style={{ flex: 1, color: p.text, fontSize: 14, outlineStyle: 'none' } as never}
+                  style={{ flex: 1, minWidth: 0, color: p.text, fontSize: Platform.OS === 'web' ? 16 : 14, outlineStyle: 'none' } as never}
                 />
                 {searchQuery.length > 0 && (
                   <Pressable onPress={() => setSearchQuery('')} hitSlop={8}>
@@ -567,9 +572,13 @@ function ChatScreen({ id, initialTopic, initialTab }: {
                 if (m.callId) {
                   const missed = !m.text.startsWith('📞 Voice call');
                   return (
-                    <View key={m.id} style={{ alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6,
-                      paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: p.card, borderWidth: 1, borderColor: p.border }}>
-                      <Text style={{ color: missed ? '#F87171' : p.text, fontSize: 12.5, fontWeight: '600' }}>{m.text}</Text>
+                    <View key={m.id} style={{
+                      alignSelf: 'center', maxWidth: '92%', flexDirection: 'row', flexWrap: 'wrap',
+                      alignItems: 'center', justifyContent: 'center', gap: 6,
+                      paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999,
+                      backgroundColor: p.card, borderWidth: 1, borderColor: p.border,
+                    }}>
+                      <Text style={{ color: missed ? '#F87171' : p.text, fontSize: 12.5, fontWeight: '600', flexShrink: 1, textAlign: 'center' }}>{m.text}</Text>
                       <Text style={{ color: p.textSecondary, fontSize: 11 }}>
                         {new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                       </Text>
@@ -605,7 +614,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
                       </View>
                     )}
                     {m.imageUrl && (
-                      <Image source={{ uri: m.imageUrl }} style={{ width: 210, height: 170, borderRadius: 10 }}
+                      <Image source={{ uri: m.imageUrl }} style={{ width: 210, maxWidth: '100%', height: 170, borderRadius: 10 }}
                         contentFit="cover" cachePolicy="memory-disk" />
                     )}
                     {m.text ? <Text style={{ color: p.text, fontSize: 15, lineHeight: 20 }}>{m.text}</Text> : null}
@@ -654,7 +663,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
               )}
               <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
                 <View style={{
-                  flex: 1, flexDirection: 'row', alignItems: 'center', gap: 4,
+                  flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 4,
                   backgroundColor: p.card, borderRadius: 24, borderWidth: 1, borderColor: p.border,
                   paddingHorizontal: 8, paddingVertical: 4, minHeight: 46,
                 }}>
@@ -689,7 +698,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
                     }}
                     onFocus={() => requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: true }))}
                     style={{
-                      flex: 1, color: p.text, fontSize: 15, maxHeight: 110, paddingHorizontal: 6, paddingVertical: 8,
+                      flex: 1, minWidth: 0, color: p.text, fontSize: Platform.OS === 'web' ? 16 : 15, maxHeight: 110, paddingHorizontal: 6, paddingVertical: 8,
                       outlineStyle: 'none',
                     } as never}
                   />

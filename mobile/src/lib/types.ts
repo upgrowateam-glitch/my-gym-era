@@ -113,3 +113,20 @@ export interface InvitationPreview {
   invitedByName: string | null;
   expiresAt: string;
 }
+
+export interface SignupRequest {
+  id: string;
+  email: string;
+  displayName: string;
+  status: 'pending' | 'approved' | 'rejected';
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  createdUserId: string | null;
+  createdAt: string;
+}
+
+export interface RegisterResult {
+  pendingApproval?: boolean;
+  message?: string;
+  request?: SignupRequest;
+}

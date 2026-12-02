@@ -4,6 +4,7 @@ import { hashPassword, verifyPassword, burnTime, MIN_PASSWORD_LENGTH } from '../
 import { signToken } from '../auth/tokens.js';
 import { requireAuth, ARCHIVED_MESSAGE } from '../middleware/auth.js';
 import { getSetting } from '../settings.js';
+import { createNotification } from '../notifications.js';
 import { USER_COLUMNS, TRAINER_NAME_COLUMN, toPublicUser, loadTestClients } from '../users/userModel.js';
 import { badRequest, unauthorized, forbidden, conflict } from '../errors.js';
 
@@ -30,8 +31,19 @@ async function sessionResponse(user) {
   return { token: signToken(user), user: toPublicUser(user, await loadTestClients(user.id)) };
 }
 
+async function isSignupApprovalRequired() {
+  return Boolean(await getSetting('require_signup_approval', false));
+}
+
+// GET /api/auth/signup-policy  → { requireApproval }
+authRouter.get('/signup-policy', async (_req, res) => {
+  res.json({ requireApproval: await isSignupApprovalRequired() });
+});
+
 // POST /api/auth/register  { email, password, displayName? }
 // New accounts are always clients (same as the app today); admins promote users.
+// When admin signup approval is enabled, stores a pending signup request and
+// creates the user account only after an admin approves it.
 authRouter.post('/register', async (req, res) => {
   const email = readEmail(req.body);
   const password = readPassword(req.body?.password);
@@ -39,6 +51,66 @@ authRouter.post('/register', async (req, res) => {
     typeof req.body?.displayName === 'string' ? req.body.displayName.trim().slice(0, 100) : '';
 
   const passwordHash = await hashPassword(password);
+  const requireApproval = await isSignupApprovalRequired();
+
+  if (requireApproval) {
+    const request = await withTransaction(async (client) => {
+      const existing = await client.query('SELECT 1 FROM users WHERE lower(email) = $1', [email]);
+      if (existing.rowCount > 0) throw conflict('An account with this email already exists.', 'email_in_use');
+
+      const pending = await client.query(
+        `SELECT 1 FROM signup_requests WHERE lower(email) = $1 AND status = 'pending'`,
+        [email],
+      );
+      if (pending.rowCount > 0) {
+        throw conflict('A signup request with this email is already waiting for admin approval.', 'signup_pending');
+      }
+
+      const { rows } = await client.query(
+        `INSERT INTO signup_requests (email, password_hash, display_name, status)
+         VALUES ($1, $2, $3, 'pending')
+         RETURNING id, email, display_name, status, created_at`,
+        [email, passwordHash, displayName],
+      );
+      return rows[0];
+    });
+
+    try {
+      const { rows: reviewers } = await query(
+        `SELECT id, role FROM users
+         WHERE NOT is_archived
+           AND (role = 'super_admin' OR (role = 'admin' AND 'view_users' = ANY(permissions)))`,
+      );
+      const who = displayName || email;
+      await Promise.all(
+        reviewers.map((admin) =>
+          createNotification({
+            userId: admin.id,
+            type: 'signup_request',
+            title: 'New signup request',
+            body: `${who} is waiting for admin approval to create an account.`,
+            link: admin.role === 'super_admin' ? '/super-admin/users?tab=users' : '/admin/users?tab=users',
+            meta: { requestId: request.id, email },
+          }),
+        ),
+      );
+    } catch (err) {
+      console.error('Could not notify admins of signup request:', err.message);
+    }
+
+    res.status(202).json({
+      pendingApproval: true,
+      message: 'Signup request submitted. Your account will be created once an admin approves it.',
+      request: {
+        id: request.id,
+        email: request.email,
+        displayName: request.display_name,
+        status: request.status,
+        createdAt: request.created_at,
+      },
+    });
+    return;
+  }
 
   const user = await withTransaction(async (client) => {
     const existing = await client.query('SELECT 1 FROM users WHERE lower(email) = $1', [email]);
@@ -53,7 +125,7 @@ authRouter.post('/register', async (req, res) => {
     return rows[0];
   });
 
-  res.status(201).json(await sessionResponse(user));
+  res.status(201).json({ ...(await sessionResponse(user)), pendingApproval: false });
 });
 
 // POST /api/auth/login  { email, password }
@@ -68,7 +140,22 @@ authRouter.post('/login', async (req, res) => {
   const row = rows[0];
 
   if (!row) {
-    await burnTime(password);
+    const { rows: reqRows } = await query(
+      `SELECT status, password_hash FROM signup_requests
+       WHERE lower(email) = $1 ORDER BY created_at DESC LIMIT 1`,
+      [email],
+    );
+    const reqRow = reqRows[0];
+    if (reqRow && await verifyPassword(password, reqRow.password_hash)) {
+      if (reqRow.status === 'pending') {
+        throw forbidden('Your signup request is waiting for admin approval. You can sign in once an admin approves it.', 'signup_pending');
+      }
+      if (reqRow.status === 'rejected') {
+        throw forbidden('Your signup request was not approved by an admin. Please contact the gym or sign up again.', 'signup_rejected');
+      }
+    } else {
+      await burnTime(password);
+    }
     throw unauthorized(INVALID_LOGIN, 'invalid_credentials');
   }
   if (!row.password_hash) {

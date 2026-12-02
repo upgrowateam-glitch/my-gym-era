@@ -6,7 +6,7 @@
 // the notification's Answer button was used).
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, Platform, Pressable, Text, View } from 'react-native';
+import { BackHandler, Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -303,28 +303,44 @@ export default function CallScreen() {
 
   const incoming = supported && call?.status === 'ringing' && call.me === 'callee';
   const talking = supported && call && open && !incoming;
+  const { width, height } = useWindowDimensions();
+  const compact = height < 680 || width < 360;
 
   return (
-    <View style={{ flex: 1, backgroundColor: '#0B0C0E' }} onTouchStart={() => conn.current?.unlockAudio()}>
+    <View style={{ flex: 1, width: '100%', backgroundColor: '#0B0C0E' }} onTouchStart={() => conn.current?.unlockAudio()}>
       <Stack.Screen options={{ headerShown: false, presentation: 'fullScreenModal', gestureEnabled: false, animation: 'fade' }} />
       <LinearGradient colors={['#2A2418', '#121212', '#0B0C0E']} style={{ position: 'absolute', inset: 0 }} />
-      <SafeAreaView style={{ flex: 1, alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 24, paddingVertical: 28 }}>
-        <View style={{ alignItems: 'center', gap: 6, marginTop: 24, width: '100%', maxWidth: 420 }}>
-          <Text style={{ color: p.textSecondary, fontSize: 13, fontWeight: '700', letterSpacing: 1.5 }}>
-            <Ionicons name="lock-closed" size={11} color={p.textSecondary} /> SHAMFIT VOICE CALL
-          </Text>
-          <View style={{ marginTop: 28, marginBottom: 18, padding: 10, borderRadius: 80, borderWidth: 2,
-            borderColor: call?.status === 'ringing' ? p.accent + '88' : 'transparent' }}>
-            <Avatar p={p} name={name || '?'} size={116} />
+      <SafeAreaView style={{
+        flex: 1, width: '100%', alignItems: 'center', justifyContent: 'space-between',
+        paddingHorizontal: compact ? 16 : 24, paddingVertical: compact ? 16 : 28,
+      }}>
+        <View style={{ alignItems: 'center', gap: 6, marginTop: compact ? 8 : 24, width: '100%', maxWidth: 420, flexShrink: 1 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, flexWrap: 'wrap' }}>
+            <Ionicons name="lock-closed" size={11} color={p.textSecondary} />
+            <Text style={{ color: p.textSecondary, fontSize: 13, fontWeight: '700', letterSpacing: 1.5, textAlign: 'center' }}>
+              SHAMFIT VOICE CALL
+            </Text>
           </View>
-          <Text style={{ color: p.text, fontSize: 26, fontWeight: '800', textAlign: 'center' }} numberOfLines={2}>{headline}</Text>
-          {sub ? <Text style={{ color: call && !open && call.status !== 'ended' ? '#FCA5A5' : p.textSecondary, fontSize: 16, textAlign: 'center' }}>{sub}</Text> : null}
-          {error && call ? <Text style={{ color: '#FCA5A5', fontSize: 13.5, textAlign: 'center', marginTop: 8 }}>{error}</Text> : null}
+          <View style={{
+            marginTop: compact ? 14 : 28, marginBottom: compact ? 10 : 18, padding: compact ? 8 : 10, borderRadius: 80, borderWidth: 2,
+            borderColor: call?.status === 'ringing' ? p.accent + '88' : 'transparent',
+          }}>
+            <Avatar p={p} name={name || '?'} size={compact ? 84 : 116} />
+          </View>
+          <Text
+            style={{ color: p.text, fontSize: compact ? 22 : 26, fontWeight: '800', textAlign: 'center', width: '100%', paddingHorizontal: 8 }}
+            numberOfLines={2}
+            adjustsFontSizeToFit
+          >
+            {headline}
+          </Text>
+          {sub ? <Text style={{ color: call && !open && call.status !== 'ended' ? '#FCA5A5' : p.textSecondary, fontSize: compact ? 14.5 : 16, textAlign: 'center', paddingHorizontal: 8 }}>{sub}</Text> : null}
+          {error && call ? <Text style={{ color: '#FCA5A5', fontSize: 13.5, textAlign: 'center', marginTop: 8, paddingHorizontal: 8 }}>{error}</Text> : null}
         </View>
 
-        <View style={{ width: '100%', maxWidth: 420, gap: 26, marginBottom: 8 }}>
+        <View style={{ width: '100%', maxWidth: 420, gap: compact ? 18 : 26, marginBottom: 8 }}>
           {talking && (
-            <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 28 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'center', gap: compact ? 20 : 28 }}>
               <RoundButton icon={muted ? 'mic-off' : 'mic'} label={muted ? 'Unmute' : 'Mute'} on={muted} onPress={toggleMute} />
               {Platform.OS !== 'web' && (
                 <RoundButton icon={speaker ? 'volume-high' : 'volume-low'} label="Speaker" on={speaker} onPress={toggleSpeaker} />
@@ -333,7 +349,7 @@ export default function CallScreen() {
           )}
 
           {incoming ? (
-            <View style={{ flexDirection: 'row', justifyContent: 'space-around' }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-around', width: '100%', gap: 16 }}>
               <BigButton color={RED} icon="call" rotate label="Reject" onPress={decline} />
               <BigButton color={GREEN} icon="call" label={busy ? 'Answering…' : 'Accept'} onPress={accept} />
             </View>

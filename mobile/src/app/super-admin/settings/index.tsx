@@ -15,8 +15,10 @@ export default function SuperAdminSettings() {
     <Page p={p} kicker="SUPER ADMIN" title="Settings">
       <MasqueradeCard p={p} />
       <Card p={p} style={{ padding: 6, gap: 0 }}>
-        <Item icon="people-circle-outline" title="User Management" detail="Admins, trainers and users · activate, deactivate, access"
+        <Item icon="people-circle-outline" title="User Management" detail="Admins, trainers, users & signup approval"
           onPress={() => router.push('/super-admin/users')} />
+        <Item icon="checkmark-done-circle-outline" title="Signup approval" detail="Require admin approval & review pending signups"
+          onPress={() => router.push('/super-admin/users?tab=users')} />
         <Item icon="mail-outline" title="Invitations" detail="Invite Admins and Trainers"
           onPress={() => router.push('/super-admin/invitations')} />
         <Item icon="logo-whatsapp" title="Support WhatsApp" detail="Where deactivated users can message the gym"

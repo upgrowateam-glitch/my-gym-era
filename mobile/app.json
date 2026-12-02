@@ -21,7 +21,7 @@
     },
     "android": {
       "package": "com.mygymera.app",
-      "versionCode": 6,
+      "versionCode": 7,
       "adaptiveIcon": {
         "backgroundColor": "#121312",
         "foregroundImage": "./assets/android-icon-foreground.png"
@@ -78,7 +78,7 @@
         {
           "photosPermission": "ShamFit uses your photos and videos so admins can upload workout videos.",
           "cameraPermission": false,
-          "microphonePermission": false
+          "microphonePermission": "ShamFit uses the microphone for voice calls with your coach."
         }
       ],
       [
