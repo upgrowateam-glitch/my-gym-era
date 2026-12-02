@@ -17,8 +17,8 @@ import { Button, Notice } from '@/components/ui/UI';
 import { useMasqueradeSwitch } from '@/components/staff/MasqueradeSwitch';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
 import {
-  AMBER, dashboardStyles, fmt, Grid, Hero, Kpi, KpiRow, Loading, Muted, Panel, PersonRow, plural, shortDate,
-  TWO_COLUMNS_MIN, Mini, MiniRow,
+  ACCENTS, AMBER, dashboardStyles, fmt, Grid, Hero, HomeActionStrip, Kpi, KpiRow, Loading, Muted, Panel, PersonRow, plural,
+  shortDate, TRAINER_HERO_IMAGE, TWO_COLUMNS_MIN, Mini, MiniRow,
 } from '@/components/staff/DashboardUI';
 import { TRAINER as p } from '@/theme/palettes';
 
@@ -59,23 +59,56 @@ export default function TrainerDashboard() {
       <ScrollView contentContainerStyle={dashboardStyles.page}
         refreshControl={<RefreshControl refreshing={data.loading && !!d} onRefresh={data.reload} tintColor={p.accent} />}>
         <View onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)} style={{ gap: 16 }}>
-          <Hero wide={twoCols} hello={`Welcome back, ${first}`} title="Coach your clients"
-            subtitle={d ? `${plural(d.stats.users, 'user')} assigned to you` : ''}>
+          <Hero
+            wide={twoCols}
+            image={TRAINER_HERO_IMAGE}
+            badge="TRAINER · COACH DESK"
+            badgeIcon="flame-outline"
+            accentColor={ACCENTS.trainer}
+            headerRight={<NotificationBell p={p} />}
+            hello={`Welcome back, ${first}`}
+            title="Coach your clients"
+            subtitle={d ? `${plural(d.stats.users, 'user')} assigned to you` : ''}
+          >
+            <Button p={p} small label="Weekly plan" icon="calendar-outline" onPress={() => router.push('/weekly-plan')} />
+            <Button p={p} small kind="outline" label="Send workout" icon="barbell-outline" onPress={() => router.push('/send-workout')} />
             {actingAsTrainer && (
               <Button p={p} small kind="outline" label={`Switch to ${adminLabel}`} icon="shield-checkmark-outline"
                 onPress={() => void switchToAdmin()} />
             )}
-            <NotificationBell p={p} />
           </Hero>
           {data.error && <Notice text={data.error} />}
 
+          <HomeActionStrip
+            accentColor={ACCENTS.trainer}
+            items={[
+              {
+                icon: 'calendar-outline', label: 'Weekly plan',
+                detail: 'Schedule & meals', onPress: () => router.push('/weekly-plan'),
+              },
+              {
+                icon: 'paper-plane-outline', label: 'Send workout',
+                detail: 'Single day plan', onPress: () => router.push('/send-workout'),
+              },
+              {
+                icon: 'nutrition-outline', label: 'Diet plan',
+                detail: 'Send meal macros', onPress: () => router.push('/nutrition-plan'),
+              },
+              {
+                icon: 'chatbubbles-outline', label: 'Messages',
+                badge: d?.stats.unreadMessages ? `${d.stats.unreadMessages} unread` : undefined,
+                detail: 'Client chats & calls', onPress: () => router.push('/trainer/messages'),
+              },
+            ]}
+          />
+
           <KpiRow>
-            <Kpi minWidth={150} icon="people-outline" label="My users" value={d?.stats.users} note="Assigned to you" />
-            <Kpi minWidth={150} icon="hourglass-outline" label="Still onboarding" value={d?.stats.onboarding}
+            <Kpi minWidth={150} accentColor={ACCENTS.trainer} icon="people-outline" label="My users" value={d?.stats.users} note="Assigned to you" />
+            <Kpi minWidth={150} accentColor={ACCENTS.trainer} icon="hourglass-outline" label="Still onboarding" value={d?.stats.onboarding}
               note={d?.stats.onboarding ? 'Profile not finished' : 'All profiles done'}
               noteColor={d?.stats.onboarding ? AMBER : undefined} />
-            <Kpi minWidth={150} icon="chatbubbles-outline" label="Unread messages" value={d?.stats.unreadMessages}
-              note="From your users" />
+            <Kpi minWidth={150} accentColor={ACCENTS.trainer} icon="chatbubbles-outline" label="Unread messages" value={d?.stats.unreadMessages}
+              onPress={() => router.push('/trainer/messages')} note="From your users" />
           </KpiRow>
 
           <Grid twoCols={twoCols}>

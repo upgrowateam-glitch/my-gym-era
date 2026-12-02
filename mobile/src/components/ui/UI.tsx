@@ -24,6 +24,8 @@ export interface Palette {
   onAccent: string;
 }
 
+export const KEYBOARD_DISMISS_MODE = Platform.OS === 'ios' ? ('interactive' as const) : ('on-drag' as const);
+
 export const STAFF: Palette = {
   bg: staff.bg, card: staff.card, elevated: staff.elevated, border: '#2A3448',
   text: staff.text, textSecondary: staff.textSecondary, accent: '#A66CFF', onAccent: '#FFFFFF',
@@ -46,6 +48,7 @@ export function Page({ p, kicker, title, right, children, onRefresh, refreshing,
       <ScrollView
         contentContainerStyle={[styles.page, wide && { maxWidth: 1240 }]}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode={KEYBOARD_DISMISS_MODE}
         refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={p.accent} /> : undefined}
       >
         <View style={styles.header}>
@@ -133,6 +136,7 @@ export function Field({ p, label, icon, error, ...props }: TextInputProps & { p:
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           style={[styles.input, { color: props.editable === false ? p.textSecondary : p.text }]}
+          returnKeyType={props.multiline ? undefined : 'done'}
           {...props}
         />
       </View>

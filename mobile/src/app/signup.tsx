@@ -86,7 +86,8 @@ export default function SignupScreen() {
         <PhotoBackdrop source={BACKGROUND} />
         <SafeAreaView style={{ flex: 1 }}>
           <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-            <ScrollView contentContainerStyle={{ alignItems: 'center', paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
+            <ScrollView contentContainerStyle={{ alignItems: 'center', paddingBottom: 24 }} keyboardShouldPersistTaps="handled"
+              keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}>
               <View style={{ width, paddingHorizontal: 20, gap: 14 }}>
                 <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace('/login'))}
                   style={styles.back} hitSlop={10} accessibilityLabel="Back to login">

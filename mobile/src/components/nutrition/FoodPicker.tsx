@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react';
 import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { Food } from '@/lib/nutrition';
-import type { Palette } from '@/components/ui/UI';
+import { KEYBOARD_DISMISS_MODE, type Palette } from '@/components/ui/UI';
 import { FoodRow } from './NutritionUI';
 
 export function FoodPicker({ p, visible, title, foods, addedIds, onAdd, onClose }: {
@@ -56,6 +56,7 @@ export function FoodPicker({ p, visible, title, foods, addedIds, onAdd, onClose 
               );
             }} />
           <FlatList data={list} keyExtractor={(f) => f.id} keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={KEYBOARD_DISMISS_MODE}
             initialNumToRender={14} maxToRenderPerBatch={10} windowSize={5} removeClippedSubviews
             contentContainerStyle={{ gap: 8, paddingBottom: 8 }}
             ListEmptyComponent={<Text style={{ color: p.textSecondary, textAlign: 'center', paddingVertical: 20 }}>No foods match.</Text>}

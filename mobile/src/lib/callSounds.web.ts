@@ -8,6 +8,11 @@ const RINGBACK = require('../../assets/sounds/ringback.wav');
 
 let el: HTMLAudioElement | null = null;
 
+const canVibrate = () =>
+  typeof navigator !== 'undefined' &&
+  typeof navigator.vibrate === 'function' &&
+  (navigator as { userActivation?: { hasBeenActive?: boolean } }).userActivation?.hasBeenActive !== false;
+
 export async function playTone(kind: 'ringtone' | 'ringback') {
   stopTone();
   if (typeof window === 'undefined') return;
@@ -20,7 +25,9 @@ export async function playTone(kind: 'ringtone' | 'ringback') {
   } catch {
     // Autoplay blocked: silent until the page is tapped.
   }
-  if (kind === 'ringtone') navigator.vibrate?.([900, 1100, 900, 1100, 900, 1100, 900]);
+  if (kind === 'ringtone' && canVibrate()) {
+    navigator.vibrate([900, 1100, 900, 1100, 900, 1100, 900]);
+  }
 }
 
 export function stopTone() {
@@ -29,5 +36,5 @@ export function stopTone() {
     el.src = '';
     el = null;
   }
-  if (typeof navigator !== 'undefined') navigator.vibrate?.(0);
+  if (canVibrate()) navigator.vibrate(0);
 }

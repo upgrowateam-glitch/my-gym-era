@@ -16,8 +16,8 @@ import { useMasqueradeSwitch } from '@/components/staff/MasqueradeSwitch';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
 import { AdminActivityPanel } from '@/components/staff/AdminActivityPanel';
 import {
-  Bars, dashboardStyles, fmt, Grid, GREEN, Hero, plural, Kpi, KpiRow, LinkList, Loading, Mini, MiniRow, Muted, Panel,
-  PersonRow, shortDate, SubHead, TrainerLoadRow, TWO_COLUMNS_MIN, WarnBox,
+  ACCENTS, Bars, dashboardStyles, fmt, Grid, GREEN, Hero, HomeActionStrip, plural, Kpi, KpiRow, LinkList, Loading,
+  Mini, MiniRow, Muted, Panel, PersonRow, shortDate, SubHead, SUPER_HERO_IMAGE, TrainerLoadRow, TWO_COLUMNS_MIN, WarnBox,
 } from '@/components/staff/DashboardUI';
 import { SUPER as p } from '@/theme/palettes';
 
@@ -39,21 +39,53 @@ export default function SuperAdminDashboard() {
       <ScrollView contentContainerStyle={dashboardStyles.page}
         refreshControl={<RefreshControl refreshing={overview.loading && !!d} onRefresh={overview.reload} tintColor={p.accent} />}>
         <View onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)} style={{ gap: 16 }}>
-          <Hero wide={twoCols} hello={`Welcome back, ${first}`} title="Your gym at a glance"
-            subtitle={d ? `${plural(d.totals.users, 'user')} · ${plural(d.totals.trainers, 'trainer')} · ${plural(d.totals.admins, 'admin')}` : ''}>
+          <Hero
+            wide={twoCols}
+            image={SUPER_HERO_IMAGE}
+            badge="SUPER ADMIN · COMMAND"
+            badgeIcon="shield-checkmark-outline"
+            accentColor={ACCENTS.superAdmin}
+            headerRight={<NotificationBell p={p} />}
+            hello={`Welcome back, ${first}`}
+            title="Your gym at a glance"
+            subtitle={d ? `${plural(d.totals.users, 'user')} · ${plural(d.totals.trainers, 'trainer')} · ${plural(d.totals.admins, 'admin')}` : ''}
+          >
             <Button p={p} small label="Invite Admin" icon="person-add-outline" onPress={() => go('/super-admin/invitations')} />
             <Button p={p} small kind="outline" label="Manage users" icon="people-outline" onPress={() => usersTab('users')} />
             <Button p={p} small kind="outline" label="Act as Trainer" icon="swap-horizontal-outline" onPress={() => void switchToTrainer()} />
-            <NotificationBell p={p} />
           </Hero>
           {overview.error && <Notice text={overview.error} />}
 
+          <HomeActionStrip
+            accentColor={ACCENTS.superAdmin}
+            items={[
+              {
+                icon: 'person-add-outline', label: 'Invite staff',
+                badge: d?.invitations.pending ? `${d.invitations.pending} pending` : undefined,
+                detail: 'Admins & trainers', onPress: () => go('/super-admin/invitations'),
+              },
+              {
+                icon: 'checkmark-done-circle-outline', label: 'Users & approvals',
+                detail: 'Accounts & signup gate', onPress: () => usersTab('users'),
+              },
+              {
+                icon: 'film-outline', label: 'Library',
+                detail: d ? `${fmt(d.library.videos)} videos · ${fmt(d.library.foods)} foods` : 'Workouts & nutrition',
+                onPress: () => go('/super-admin/library'),
+              },
+              {
+                icon: 'settings-outline', label: 'System settings',
+                detail: 'Support & access', onPress: () => go('/super-admin/settings'),
+              },
+            ]}
+          />
+
           <KpiRow>
-            <Kpi minWidth={140} icon="shield-checkmark-outline" label="Admins" value={d?.totals.admins} onPress={() => usersTab('admins')}
+            <Kpi minWidth={140} accentColor={ACCENTS.superAdmin} icon="shield-checkmark-outline" label="Admins" value={d?.totals.admins} onPress={() => usersTab('admins')}
               note={thisMonth(d?.totals.newThisMonth.admins)} noteColor={d?.totals.newThisMonth.admins ? GREEN : undefined} />
-            <Kpi minWidth={140} icon="barbell-outline" label="Trainers" value={d?.totals.trainers} onPress={() => usersTab('trainers')}
+            <Kpi minWidth={140} accentColor={ACCENTS.superAdmin} icon="barbell-outline" label="Trainers" value={d?.totals.trainers} onPress={() => usersTab('trainers')}
               note={thisMonth(d?.totals.newThisMonth.trainers)} noteColor={d?.totals.newThisMonth.trainers ? GREEN : undefined} />
-            <Kpi minWidth={140} icon="people-outline" label="Users" value={d?.totals.users} onPress={() => usersTab('users')}
+            <Kpi minWidth={140} accentColor={ACCENTS.superAdmin} icon="people-outline" label="Users" value={d?.totals.users} onPress={() => usersTab('users')}
               note={thisMonth(d?.totals.newThisMonth.users)} noteColor={d?.totals.newThisMonth.users ? GREEN : undefined} />
           </KpiRow>
 

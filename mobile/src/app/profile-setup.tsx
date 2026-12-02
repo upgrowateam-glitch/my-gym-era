@@ -296,7 +296,8 @@ function ProfileSetup() {
       )}
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView ref={scroller} contentContainerStyle={st.content} keyboardShouldPersistTaps="handled">
+        <ScrollView ref={scroller} contentContainerStyle={st.content} keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}>
           {step === 'welcome' && <WelcomeStep />}
           {step === 'personal' && (
             <StepBody title="About" highlight="you" subtitle="Tell us a little about yourself.">

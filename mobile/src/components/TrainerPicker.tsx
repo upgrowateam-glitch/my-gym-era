@@ -6,6 +6,7 @@ import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'r
 import { Ionicons } from '@expo/vector-icons';
 import { ROLE_LABELS, type TrainerSummary } from '@/lib/types';
 import { fitzone as c, font } from '@/theme/colors';
+import { KEYBOARD_DISMISS_MODE } from '@/components/ui/UI';
 
 const GOLD = '#C9A66B';
 
@@ -47,6 +48,7 @@ export function TrainerPicker({ visible, title, subtitle, trainers, excludeId, o
             data={list}
             keyExtractor={(t) => t.uid}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={KEYBOARD_DISMISS_MODE}
             ListEmptyComponent={<Text style={st.empty}>No other active trainers. Invite one from Invitations.</Text>}
             renderItem={({ item }) => (
               <Pressable onPress={() => { setQ(''); onPick(item); }}

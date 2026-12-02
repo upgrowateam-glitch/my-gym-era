@@ -7,7 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router, type Href } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { homeRouteFor, useAuth } from '@/lib/auth';
-import type { Palette } from '@/components/ui/UI';
+import { KEYBOARD_DISMISS_MODE, type Palette } from '@/components/ui/UI';
 
 export function BackPage({ p, title, kicker, children, onRefresh, refreshing, maxWidth = 1000, fallback }: {
   p: Palette; title?: string; kicker?: string; children: ReactNode; onRefresh?: () => void; refreshing?: boolean;
@@ -22,7 +22,7 @@ export function BackPage({ p, title, kicker, children, onRefresh, refreshing, ma
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: p.bg }} edges={['top', 'left', 'right']}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView keyboardShouldPersistTaps="handled"
+        <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode={KEYBOARD_DISMISS_MODE}
           contentContainerStyle={{ padding: 18, paddingBottom: 60, gap: 16, width: '100%', maxWidth, alignSelf: 'center' }}
           refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={p.accent} /> : undefined}>
           <Pressable onPress={back} hitSlop={10} accessibilityRole="button"

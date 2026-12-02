@@ -132,6 +132,7 @@ export default function CallScreen() {
       });
       if (finished.current) { await c.disconnect(); return; }
       conn.current = c;
+      void c.setSpeaker(speakerRef.current);
       setJoined(true);
     } catch (e) {
       if (finished.current) return;
@@ -342,9 +343,7 @@ export default function CallScreen() {
           {talking && (
             <View style={{ flexDirection: 'row', justifyContent: 'center', gap: compact ? 20 : 28 }}>
               <RoundButton icon={muted ? 'mic-off' : 'mic'} label={muted ? 'Unmute' : 'Mute'} on={muted} onPress={toggleMute} />
-              {Platform.OS !== 'web' && (
-                <RoundButton icon={speaker ? 'volume-high' : 'volume-low'} label="Speaker" on={speaker} onPress={toggleSpeaker} />
-              )}
+              <RoundButton icon={speaker ? 'volume-high' : 'volume-low'} label="Loudspeaker" on={speaker} onPress={toggleSpeaker} />
             </View>
           )}
 

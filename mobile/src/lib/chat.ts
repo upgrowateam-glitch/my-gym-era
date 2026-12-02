@@ -45,6 +45,8 @@ export interface ChatMessage {
   topic: ChatTopic;
   text: string;
   imageUrl: string | null;
+  audioUrl?: string | null;
+  audioDurationSeconds?: number | null;
   timestamp: string;
   deliveredAt?: string | null;
   readAt?: string | null;
@@ -88,6 +90,21 @@ export async function uploadChatImage(file: PickedFile): Promise<string> {
   return res.url;
 }
 
+export async function uploadChatAudio(uri: string, mimeType?: string): Promise<string> {
+  const form = new FormData();
+  if (Platform.OS === 'web') {
+    const blob = await (await fetch(uri)).blob();
+    const ext = (blob.type || mimeType || '').includes('mp4') ? 'm4a' : (blob.type || mimeType || '').includes('ogg') ? 'ogg' : 'webm';
+    form.append('file', blob, `voice.${ext}`);
+  } else {
+    const ext = uri.split('.').pop()?.split('?')[0]?.toLowerCase() || 'm4a';
+    const type = mimeType || (ext === 'caf' ? 'audio/x-caf' : ext === '3gp' ? 'audio/3gpp' : 'audio/mp4');
+    form.append('file', { uri, name: `voice.${ext}`, type } as never);
+  }
+  const res = await api.upload<{ url: string }>('/api/uploads/chat-audio', form);
+  return res.url;
+}
+
 const clearChatCaches = () => {
   invalidateApiCache('chat:');
   invalidateApiCache('dashboard:');
@@ -102,7 +119,9 @@ export const chatApi = {
     api.get<{ chat: ChatThread }>(`/api/chats/${clientId}`).then((r) => r.chat),
   messages: (clientId: string, topic?: ChatTopic) =>
     api.get<{ messages: ChatMessage[] }>(`/api/chats/${clientId}/messages`, topic ? { topic, limit: 100 } : { limit: 100 }).then((r) => r.messages),
-  send: async (clientId: string, body: { text?: string; imageUrl?: string; topic?: ChatTopic }) => {
+  send: async (clientId: string, body: {
+    text?: string; imageUrl?: string; audioUrl?: string; audioDurationSeconds?: number; topic?: ChatTopic;
+  }) => {
     const res = await api.post<{ message: ChatMessage; chat: ChatThread }>(`/api/chats/${clientId}/messages`, body);
     clearChatCaches();
     return res;

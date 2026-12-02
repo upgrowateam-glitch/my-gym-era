@@ -9,7 +9,7 @@ import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'r
 import { Ionicons } from '@expo/vector-icons';
 import { COUNTRIES, flagOf, joinPhone, splitPhone, type Country } from '@/lib/countries';
 import { fitzone as c, font } from '@/theme/colors';
-import type { Palette } from '@/components/ui/UI';
+import { KEYBOARD_DISMISS_MODE, type Palette } from '@/components/ui/UI';
 
 interface Colors { bg: string; border: string; accent: string; text: string; muted: string; fontFamily?: string }
 
@@ -115,6 +115,7 @@ function CountryPicker({ visible, selected, onPick, onClose }: {
             data={list}
             keyExtractor={(x) => x.code}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={KEYBOARD_DISMISS_MODE}
             initialNumToRender={20}
             ListEmptyComponent={<Text style={st.empty}>No country found.</Text>}
             renderItem={({ item }) => {

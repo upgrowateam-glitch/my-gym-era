@@ -4,13 +4,24 @@
 
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Image } from 'expo-image';
+import { Image, type ImageSource } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { Avatar, type IconName } from '@/components/ui/UI';
 import { SUPER as p } from '@/theme/palettes';
 
 const HERO = require('../../../assets/auth/signin-bg.jpg');
+export const SUPER_HERO_IMAGE = HERO;
+export const ADMIN_HERO_IMAGE = require('../../../assets/auth/signup-bg.jpg');
+export const TRAINER_HERO_IMAGE = require('../../../assets/welcome/strength.jpg');
+export const USER_HERO_IMAGE = require('../../../assets/welcome/consistency.jpg');
+
+export const ACCENTS = {
+  superAdmin: '#C9A66B',
+  admin: '#38BDF8',
+  trainer: '#34D399',
+  user: '#F59E0B',
+} as const;
 export const GREEN = '#4ADE80';
 export const AMBER = '#FBBF24';
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -32,48 +43,105 @@ export function Grid({ twoCols, children }: { twoCols: boolean; children: ReactN
   );
 }
 
-/** Welcome banner with the gym photo (right half on wide screens, background on phones). */
-export function Hero({ wide, hello, title, subtitle, children }: {
-  wide: boolean; hello: string; title: string; subtitle: string; children?: ReactNode;
+/** Welcome banner with a role-specific gym photo, accent badge, and header actions. */
+export function Hero({
+  wide, hello, title, subtitle, image = HERO, badge, badgeIcon, accentColor = p.accent, headerRight, children,
+}: {
+  wide: boolean; hello: string; title: string; subtitle: string;
+  image?: ImageSource; badge?: string; badgeIcon?: IconName; accentColor?: string; headerRight?: ReactNode; children?: ReactNode;
 }) {
   const today = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   return (
-    <View style={[styles.hero, { minHeight: wide ? 230 : 250 }]}>
-      <Image source={HERO} contentFit="cover" contentPosition="top"
+    <View style={[styles.hero, { minHeight: wide ? 236 : 250, borderColor: accentColor + '44' }]}>
+      <Image source={image} contentFit="cover" contentPosition="top"
         style={wide ? styles.heroImageWide : StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />
       <LinearGradient pointerEvents="none"
-        colors={wide ? [p.card, p.card, 'rgba(30,31,35,0.55)', 'rgba(30,31,35,0)'] : ['rgba(20,21,24,0.55)', 'rgba(20,21,24,0.92)']}
-        locations={wide ? [0, 0.42, 0.62, 1] : [0, 0.7]}
+        colors={wide ? [p.card, p.card, 'rgba(30,31,35,0.58)', 'rgba(30,31,35,0.08)'] : ['rgba(17,18,22,0.52)', 'rgba(17,18,22,0.93)']}
+        locations={wide ? [0, 0.42, 0.65, 1] : [0, 0.72]}
         start={wide ? { x: 0, y: 0.5 } : { x: 0.5, y: 0 }} end={wide ? { x: 1, y: 0.5 } : { x: 0.5, y: 1 }}
         style={StyleSheet.absoluteFill} />
+      <View style={{ width: '100%' }}>
+        <View style={{ height: 3, width: '100%', backgroundColor: accentColor }} />
+        {(badge || headerRight) && (
+          <View style={styles.heroTopRow}>
+            {badge ? (
+              <View style={[styles.heroBadge, { borderColor: accentColor + '66' }]}>
+                {badgeIcon && <Ionicons name={badgeIcon} size={13} color={accentColor} />}
+                <Text style={[styles.heroBadgeText, { color: accentColor }]}>{badge}</Text>
+              </View>
+            ) : <View />}
+            {headerRight}
+          </View>
+        )}
+      </View>
       <View style={[styles.heroText, wide && { maxWidth: '58%' }]}>
         <Text style={styles.heroDate}>{today}</Text>
         <Text style={styles.heroHello}>{hello}</Text>
-        <Text style={styles.heroTitle}>{title}</Text>
+        <Text style={[styles.heroTitle, { color: accentColor }]}>{title}</Text>
         <Text style={styles.heroSub}>{subtitle || ' '}</Text>
-        {children && <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap', marginTop: 6 }}>{children}</View>}
+        {children && <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap', marginTop: 8 }}>{children}</View>}
       </View>
     </View>
   );
 }
 
 /** Big total card, e.g. "Users 120 · +8 this month". */
-export function Kpi({ icon, label, value, note, noteColor, onPress, minWidth = 100 }: {
+export function Kpi({ icon, label, value, note, noteColor, onPress, minWidth = 100, accentColor = p.accent }: {
   icon: IconName; label: string; value?: number | string; note?: string; noteColor?: string; onPress?: () => void;
   /** Smallest card width; 150 puts 4 cards in 2 rows on phones. */
   minWidth?: number;
+  accentColor?: string;
 }) {
   return (
     <Pressable onPress={onPress} disabled={!onPress} accessibilityRole={onPress ? 'button' : undefined}
       accessibilityLabel={`${label}: ${value ?? ''}`}
-      style={({ pressed }) => [styles.kpi, { minWidth }, pressed && { opacity: 0.85 }]}>
+      style={({ pressed }) => [styles.kpi, { minWidth, borderColor: accentColor + '33' }, pressed && { opacity: 0.85 }]}>
       <View style={styles.kpiHead}>
-        <Text style={styles.kpiLabel}>{label}</Text>
-        <Ionicons name={icon} size={22} color={p.accent} />
+        <Text style={styles.kpiLabel} numberOfLines={1}>{label}</Text>
+        <View style={[styles.kpiIconWrap, { backgroundColor: accentColor + '1F', borderColor: accentColor + '44' }]}>
+          <Ionicons name={icon} size={18} color={accentColor} />
+        </View>
       </View>
       <Text style={styles.kpiValue}>{value === undefined ? '–' : typeof value === 'number' ? fmt(value) : value}</Text>
       <Text style={{ color: noteColor ?? p.textSecondary, fontSize: 13 }}>{note ?? ' '}</Text>
     </Pressable>
+  );
+}
+
+export interface HomeActionItem {
+  icon: IconName;
+  label: string;
+  detail?: string;
+  badge?: string | number | null;
+  color?: string;
+  onPress: () => void;
+}
+
+/** Signature Home screen quick-launch strip with tinted icon medallions. */
+export function HomeActionStrip({ items, accentColor = p.accent }: { items: HomeActionItem[]; accentColor?: string }) {
+  return (
+    <View style={styles.actionRow}>
+      {items.map((it) => {
+        const tone = it.color ?? accentColor;
+        return (
+          <Pressable key={it.label} onPress={it.onPress} accessibilityRole="button"
+            style={({ pressed }) => [styles.actionTile, { borderColor: tone + '38' }, pressed && { opacity: 0.85 }]}>
+            <View style={styles.actionTop}>
+              <View style={[styles.actionIcon, { backgroundColor: tone + '22', borderColor: tone + '44' }]}>
+                <Ionicons name={it.icon} size={19} color={tone} />
+              </View>
+              {it.badge !== undefined && it.badge !== null && it.badge !== 0 && it.badge !== '' && (
+                <View style={[styles.actionBadge, { backgroundColor: tone + '28' }]}>
+                  <Text style={[styles.actionBadgeText, { color: tone }]}>{String(it.badge)}</Text>
+                </View>
+              )}
+            </View>
+            <Text style={styles.actionLabel} numberOfLines={1}>{it.label}</Text>
+            {it.detail ? <Text style={styles.actionDetail} numberOfLines={1}>{it.detail}</Text> : null}
+          </Pressable>
+        );
+      })}
+    </View>
   );
 }
 
@@ -227,18 +295,35 @@ export const dashboardStyles = StyleSheet.create({
 
 const styles = StyleSheet.create({
   gridRow: { flexDirection: 'row', gap: 16, alignItems: 'flex-start' },
-  hero: { borderRadius: 22, overflow: 'hidden', backgroundColor: p.card, borderWidth: 1, borderColor: p.border, justifyContent: 'flex-end' },
+  hero: { borderRadius: 22, overflow: 'hidden', backgroundColor: p.card, borderWidth: 1, borderColor: p.border, justifyContent: 'space-between' },
   heroImageWide: { position: 'absolute', top: 0, bottom: 0, right: 0, width: '55%' },
-  heroText: { padding: 22, gap: 4 },
+  heroTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 18, paddingTop: 14 },
+  heroBadge: {
+    flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 5,
+    borderRadius: 999, borderWidth: 1, backgroundColor: 'rgba(20,21,24,0.82)',
+  },
+  heroBadgeText: { fontSize: 11, fontWeight: '800', letterSpacing: 1.2 },
+  heroText: { padding: 22, paddingTop: 14, gap: 4 },
   heroDate: { color: p.textSecondary, fontSize: 13 },
   heroHello: { color: p.text, fontSize: 16, fontWeight: '700', marginTop: 4 },
-  heroTitle: { color: p.accent, fontSize: 30, fontWeight: '800', letterSpacing: -0.3 },
+  heroTitle: { color: p.accent, fontSize: 28, fontWeight: '800', letterSpacing: -0.3 },
   heroSub: { color: p.textSecondary, fontSize: 14 },
   kpis: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   kpi: { flex: 1, minWidth: 100, backgroundColor: p.card, borderColor: p.border, borderWidth: 1, borderRadius: 20, padding: 16, gap: 6 },
-  kpiHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  kpiLabel: { color: p.text, fontSize: 16, fontWeight: '600' },
+  kpiHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  kpiLabel: { color: p.text, fontSize: 15, fontWeight: '600', flex: 1, minWidth: 0 },
+  kpiIconWrap: { width: 34, height: 34, borderRadius: 11, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   kpiValue: { color: p.text, fontSize: 30, fontWeight: '800' },
+  actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  actionTile: {
+    flex: 1, minWidth: 145, backgroundColor: p.card, borderRadius: 18, borderWidth: 1, padding: 14, gap: 6,
+  },
+  actionTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  actionIcon: { width: 36, height: 36, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  actionBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
+  actionBadgeText: { fontSize: 11, fontWeight: '800' },
+  actionLabel: { color: p.text, fontSize: 14.5, fontWeight: '800', marginTop: 2 },
+  actionDetail: { color: p.textSecondary, fontSize: 12 },
   panel: { backgroundColor: p.card, borderColor: p.border, borderWidth: 1, borderRadius: 20, padding: 18, gap: 14 },
   panelHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   panelIcon: { width: 32, height: 32, borderRadius: 10, backgroundColor: p.accent + '22', alignItems: 'center', justifyContent: 'center' },

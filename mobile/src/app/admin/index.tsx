@@ -15,8 +15,8 @@ import { ALL_PERMISSIONS, PERMISSION_LABELS, type AdminStats, type TrainerSummar
 import { Button, Notice } from '@/components/ui/UI';
 import { useMasqueradeSwitch } from '@/components/staff/MasqueradeSwitch';
 import {
-  Bars, dashboardStyles, fmt, Grid, Hero, plural, Kpi, KpiRow, Locked, Loading, Mini, MiniRow, Muted, Panel, PersonRow,
-  shortDate, SubHead, TrainerLoadRow, TWO_COLUMNS_MIN, WarnBox, AMBER,
+  ACCENTS, ADMIN_HERO_IMAGE, Bars, dashboardStyles, fmt, Grid, Hero, HomeActionStrip, plural, Kpi, KpiRow, Locked,
+  Loading, Mini, MiniRow, Muted, Panel, PersonRow, shortDate, SubHead, TrainerLoadRow, TWO_COLUMNS_MIN, WarnBox, AMBER,
 } from '@/components/staff/DashboardUI';
 import { ADMIN as p } from '@/theme/palettes';
 import { library } from '@/lib/workouts';
@@ -78,28 +78,62 @@ export default function AdminDashboard() {
       <ScrollView contentContainerStyle={dashboardStyles.page}
         refreshControl={<RefreshControl refreshing={data.loading && !!d} onRefresh={data.reload} tintColor={p.accent} />}>
         <View onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)} style={{ gap: 16 }}>
-          <Hero wide={twoCols} hello={`Welcome back, ${first}`} title="Manage your gym"
+          <Hero
+            wide={twoCols}
+            image={ADMIN_HERO_IMAGE}
+            badge="ADMIN · OPERATIONS"
+            badgeIcon="layers-outline"
+            accentColor={ACCENTS.admin}
+            headerRight={<NotificationBell p={p} />}
+            hello={`Welcome back, ${first}`}
+            title="Manage your gym"
             subtitle={d ? [viewUsers ? plural(d.stats.clients, 'user') : null, `${plural(d.stats.myTrainers, 'trainer')} you manage`]
-              .filter(Boolean).join(' · ') : ''}>
+              .filter(Boolean).join(' · ') : ''}
+          >
             {inviteTrainers && <Button p={p} small label="Invite trainer" icon="person-add-outline" onPress={() => go('/admin/invitations')} />}
             {viewUsers && <Button p={p} small kind="outline" label="Manage users" icon="people-outline" onPress={() => go('/admin/users')} />}
             {canActTrainer && <Button p={p} small kind="outline" label="Act as Trainer" icon="swap-horizontal-outline" onPress={() => void switchToTrainer()} />}
-            <NotificationBell p={p} />
           </Hero>
           {data.error && <Notice text={data.error} />}
 
+          <HomeActionStrip
+            accentColor={ACCENTS.admin}
+            items={[
+              ...(viewUsers ? [{
+                icon: 'people-outline' as const, label: 'Users & signups',
+                badge: d?.stats.unassignedClients ? `${d.stats.unassignedClients} unassigned` : undefined,
+                detail: 'Assign trainers & approve', onPress: () => go('/admin/users'),
+              }] : []),
+              {
+                icon: 'barbell-outline', label: 'My trainers',
+                badge: d?.stats.myTrainers,
+                detail: 'Coach team overview', onPress: () => go({ pathname: '/admin/users', params: { tab: 'trainers' } }),
+              },
+              {
+                icon: 'videocam-outline', label: 'Library',
+                detail: d ? `${fmt(d.videos)} videos · ${fmt(d.foods)} foods` : 'Workouts & nutrition',
+                onPress: () => go('/admin/library'),
+              },
+              ...(inviteTrainers ? [{
+                icon: 'mail-outline' as const, label: 'Invitations',
+                badge: d?.stats.pendingInvitations ? `${d.stats.pendingInvitations} pending` : undefined,
+                detail: 'Invite a coach', onPress: () => go('/admin/invitations'),
+              }] : []),
+            ]}
+          />
+
           <KpiRow>
-            {viewUsers && <Kpi minWidth={150} icon="people-outline" label="Users" value={d?.stats.clients} onPress={() => go('/admin/users')}
+            {viewUsers && <Kpi minWidth={150} accentColor={ACCENTS.admin} icon="people-outline" label="Users" value={d?.stats.clients} onPress={() => go('/admin/users')}
               note={d ? `${fmt(d.stats.archivedClients)} deactivated` : undefined} />}
-            <Kpi minWidth={150} icon="barbell-outline" label="My trainers" value={d?.stats.myTrainers}
+            <Kpi minWidth={150} accentColor={ACCENTS.admin} icon="barbell-outline" label="My trainers" value={d?.stats.myTrainers}
               onPress={() => go({ pathname: '/admin/users', params: { tab: 'trainers' } })}
               note="Trainers you invited" />
-            {viewUsers && <Kpi minWidth={150} icon="sparkles-outline" label="New this month" value={users ? newThisMonth : undefined}
+            {viewUsers && <Kpi minWidth={150} accentColor={ACCENTS.admin} icon="sparkles-outline" label="New this month" value={users ? newThisMonth : undefined}
               onPress={() => go('/admin/users')} note="New registrations" />}
-            {viewUsers && <Kpi minWidth={150} icon="git-network-outline" label="No trainer" value={d?.stats.unassignedClients}
+            {viewUsers && <Kpi minWidth={150} accentColor={ACCENTS.admin} icon="git-network-outline" label="No trainer" value={d?.stats.unassignedClients}
               onPress={() => go('/admin/users')} note={d?.stats.unassignedClients ? 'Need a trainer' : 'Everyone assigned'}
               noteColor={d?.stats.unassignedClients ? AMBER : undefined} />}
-            {inviteTrainers && <Kpi minWidth={150} icon="mail-unread-outline" label="Invitations" value={d?.stats.pendingInvitations}
+            {inviteTrainers && <Kpi minWidth={150} accentColor={ACCENTS.admin} icon="mail-unread-outline" label="Invitations" value={d?.stats.pendingInvitations}
               onPress={() => go('/admin/invitations')} note="Pending" />}
           </KpiRow>
 

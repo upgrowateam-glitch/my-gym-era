@@ -131,32 +131,6 @@ export async function unregisterDevicePushToken(): Promise<void> {
   }
 }
 
-function playWebChime() {
-  if (typeof window === 'undefined') return;
-  try {
-    const AudioCtx = window.AudioContext
-      || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.08, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
-    gain.connect(ctx.destination);
-
-    const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(660, now);
-    osc.frequency.setValueAtTime(880, now + 0.12);
-    osc.connect(gain);
-    osc.start(now);
-    osc.stop(now + 0.35);
-    setTimeout(() => { void ctx.close().catch(() => {}); }, 500);
-  } catch {
-    // Autoplay blocked until user interacts with page.
-  }
-}
-
 /** Removes the "X is calling" notification once the call is answered / over. */
 export async function dismissCallNotifications(callId: string) {
   if (Platform.OS === 'web') return;
@@ -211,35 +185,12 @@ function openNotificationLink(data: Record<string, unknown> | undefined) {
 }
 
 /**
- * Attaches live notification response handlers (native tap navigation + badge sync,
- * and web browser OS notification + sound chime). Returns cleanup function.
+ * Attaches live notification response handlers (native tap navigation + badge sync).
+ * Web notifications live in `pushNotifications.web.ts`. Returns cleanup function.
  */
-export function attachPushListeners(currentUserId?: string): () => void {
+export function attachPushListeners(_currentUserId?: string): () => void {
+  if (Platform.OS === 'web') return () => {};
   const cleanups: (() => void)[] = [];
-
-  if (Platform.OS === 'web') {
-    const showWeb = (title: string, body: string | undefined, tag: string, link: string | null, notificationId?: string) => {
-      playWebChime();
-      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-        const n = new Notification(title, { body, tag });
-        n.onclick = () => {
-          window.focus();
-          openNotificationLink({ link, ...(notificationId ? { notificationId } : {}) });
-          n.close();
-        };
-      }
-    };
-    const unsubWeb = subscribeChatEvent('notification:new', ({ notification }) => {
-      showWeb(notification.title, notification.body || undefined, notification.id, notification.link, notification.id);
-    });
-    const unsubMsg = subscribeChatEvent('message:new', ({ clientId, message }) => {
-      if (currentUserId && message.senderId === currentUserId) return;
-      const title = message.senderName || (message.senderRole === 'client' ? 'User' : 'Coach');
-      showWeb(title, message.text || 'Sent an image', `msg:${message.id}`, message.senderRole === 'client' ? `/chat/${clientId}` : '/chat/me');
-    });
-    cleanups.push(unsubWeb, unsubMsg);
-    return () => cleanups.forEach((fn) => fn());
-  }
 
   configureForegroundNotifications();
 

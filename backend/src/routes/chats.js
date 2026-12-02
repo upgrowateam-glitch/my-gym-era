@@ -50,6 +50,8 @@ const toMessage = (r) => ({
   topic: r.topic ?? 'general',
   text: r.text,
   imageUrl: r.image_url,
+  audioUrl: r.audio_url ?? null,
+  audioDurationSeconds: r.audio_duration_seconds ?? null,
   timestamp: r.sent_at,
   deliveredAt: r.delivered_at ?? null,
   readAt: r.read_at ?? null,
@@ -180,14 +182,22 @@ chatRouter.post('/messages', async (req, res) => {
     imageUrl = v.string(req.body.imageUrl, 'imageUrl', { max: 2000 });
     if (!/^https?:\/\//i.test(imageUrl)) throw badRequest('imageUrl must be a web address.', 'invalid_body');
   }
-  if (!text && !imageUrl) throw badRequest('A message needs text or an image.', 'empty_message');
+  let audioUrl = null;
+  if (req.body?.audioUrl !== undefined && req.body.audioUrl !== null) {
+    audioUrl = v.string(req.body.audioUrl, 'audioUrl', { max: 2000 });
+    if (!/^https?:\/\//i.test(audioUrl)) throw badRequest('audioUrl must be a web address.', 'invalid_body');
+  }
+  const audioDurationSeconds = req.body?.audioDurationSeconds === undefined || req.body.audioDurationSeconds === null
+    ? null
+    : v.number(Number(req.body.audioDurationSeconds), 'audioDurationSeconds', { min: 0, max: 3600, integer: true });
+  if (!text && !imageUrl && !audioUrl) throw badRequest('A message needs text, an image, or a voice note.', 'empty_message');
 
   // 'client' | 'trainer' | 'admin' (super admins appear as admin)
   const senderRole = req.user.role === 'super_admin' ? 'admin' : req.user.role;
   const fromStaff = senderRole !== 'client';
   const clientId = req.chatClient.id;
-  // Same as the app: show something meaningful in the chat list for image-only messages.
-  const lastMessage = text || '📷 Image';
+  // Same as the app: show something meaningful in the chat list for non-text messages.
+  const lastMessage = text || (imageUrl ? '📷 Image' : '🎤 Voice message');
   const deliveredNow = isChatRecipientOnline({
     clientId,
     senderRole,
@@ -210,9 +220,9 @@ chatRouter.post('/messages', async (req, res) => {
         fromStaff ? 0 : 1, fromStaff ? 1 : 0]);
     const deliveredAt = deliveredNow ? c.rows[0].last_message_time : null;
     const m = await client.query(
-      `INSERT INTO messages (client_id, sender_id, sender_role, topic, text, image_url, sent_at, delivered_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-      [clientId, req.user.id, senderRole, topic, text, imageUrl, c.rows[0].last_message_time, deliveredAt]);
+      `INSERT INTO messages (client_id, sender_id, sender_role, topic, text, image_url, audio_url, audio_duration_seconds, sent_at, delivered_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+      [clientId, req.user.id, senderRole, topic, text, imageUrl, audioUrl, audioDurationSeconds, c.rows[0].last_message_time, deliveredAt]);
     return {
       chat: toChat(c.rows[0]),
       message: toMessage({ ...m.rows[0], sender_name: req.user.display_name }),

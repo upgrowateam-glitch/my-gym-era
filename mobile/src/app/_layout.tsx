@@ -46,6 +46,54 @@ export default function RootLayout() {
         '@media (pointer: coarse){input,textarea,select{font-size:16px !important;}}';
       document.head.appendChild(style);
     }
+
+    // On mobile browsers (especially iOS Safari/Chrome), tapping non-input elements
+    // does not dismiss the keyboard by default. Blur active inputs when tapping empty
+    // areas or dragging to scroll so users never get stuck with an open keyboard.
+    let startX = 0;
+    let startY = 0;
+    let startedInsideActiveInput = false;
+    const INTERACTIVE_SELECTOR =
+      'input, textarea, select, button, a, label, [role="button"], [role="switch"], [role="checkbox"], [role="tab"], [contenteditable="true"]';
+
+    const blurActiveInput = () => {
+      const active = document.activeElement;
+      if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT')) {
+        (active as HTMLElement).blur();
+      }
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      startX = e.clientX;
+      startY = e.clientY;
+      const active = document.activeElement;
+      const target = e.target as Element | null;
+      startedInsideActiveInput = !!(active && target && (active === target || active.contains(target)));
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 10) return;
+      const target = e.target as Element | null;
+      if (target?.closest(INTERACTIVE_SELECTOR)) return;
+      blurActiveInput();
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (startedInsideActiveInput || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      if (Math.hypot(t.clientX - startX, t.clientY - startY) > 14) {
+        blurActiveInput();
+      }
+    };
+
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('pointerup', onPointerUp, true);
+    document.addEventListener('touchmove', onTouchMove, { passive: true, capture: true });
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('pointerup', onPointerUp, true);
+      document.removeEventListener('touchmove', onTouchMove, true);
+    };
   }, []);
 
   return (

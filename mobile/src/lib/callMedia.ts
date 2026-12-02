@@ -36,6 +36,7 @@ export async function joinCall(media: CallMedia, speaker: boolean, h: CallHandle
     audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
   });
   let closed = false;
+  let speakerOn = speaker;
   const webAudio: HTMLMediaElement[] = [];
 
   room.on(RoomEvent.ParticipantConnected, () => h.onOtherJoined());
@@ -49,6 +50,7 @@ export async function joinCall(media: CallMedia, speaker: boolean, h: CallHandle
       if (track.kind !== Track.Kind.Audio) return;
       const el = track.attach();
       el.style.display = 'none';
+      el.volume = speakerOn ? 1 : 0.45;
       document.body.appendChild(el);
       webAudio.push(el);
     });
@@ -58,6 +60,10 @@ export async function joinCall(media: CallMedia, speaker: boolean, h: CallHandle
   try {
     await room.connect(media.url, media.token, { autoSubscribe: true });
     await room.localParticipant.setMicrophoneEnabled(true);
+    if (Platform.OS !== 'web') {
+      // Enabling the mic on Android can snap WebRTC back to earpiece; re-apply chosen output.
+      await platformSpeaker(speakerOn);
+    }
   } catch (err) {
     closed = true;
     await room.disconnect().catch(() => {});
@@ -68,7 +74,13 @@ export async function joinCall(media: CallMedia, speaker: boolean, h: CallHandle
 
   return {
     setMuted: async (muted) => { await room.localParticipant.setMicrophoneEnabled(!muted); },
-    setSpeaker: (on) => platformSpeaker(on),
+    setSpeaker: async (on) => {
+      speakerOn = on;
+      if (Platform.OS === 'web') {
+        webAudio.forEach((el) => { el.volume = on ? 1 : 0.45; });
+      }
+      await platformSpeaker(on);
+    },
     markTalking: (otherName, sp) => callStarted(otherName, sp),
     unlockAudio: () => { void room.startAudio().catch(() => {}); },
     disconnect: async () => {

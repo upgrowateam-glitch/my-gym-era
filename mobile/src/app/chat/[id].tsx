@@ -9,6 +9,9 @@ import {
 } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
+import {
+  RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder, useAudioRecorderState,
+} from 'expo-audio';
 import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -16,15 +19,16 @@ import { ApiError } from '@/lib/api';
 import { homeRouteFor, useAuth } from '@/lib/auth';
 import {
   CHAT_TOPICS, chatApi, enqueueOutbox, flushOutbox, loadOutbox, messageStatus, queuedToChatMessage,
-  uploadChatImage, type ChatMessage, type ChatTopic, type MessageStatus,
+  uploadChatAudio, uploadChatImage, type ChatMessage, type ChatTopic, type MessageStatus,
 } from '@/lib/chat';
 import { emitTyping, subscribeChatEvent } from '@/lib/socket';
 import { confirm } from '@/lib/confirm';
 import { callsApi, stashCallMedia } from '@/lib/calls';
 import { callsSupported, ensureMicPermission } from '@/lib/callPlatform';
 import { FeedbackPanel } from '@/components/chat/FeedbackPanel';
+import { VoiceMessageBubble } from '@/components/chat/VoiceMessageBubble';
 import { RequireRole } from '@/components/RequireRole';
-import { Avatar, Chips, Notice } from '@/components/ui/UI';
+import { Avatar, Chips, KEYBOARD_DISMISS_MODE, Notice } from '@/components/ui/UI';
 import { Loading } from '@/components/staff/DashboardUI';
 import { SUPER as p } from '@/theme/palettes';
 
@@ -88,7 +92,11 @@ function ChatScreen({ id, initialTopic, initialTab }: {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [recordElapsedSec, setRecordElapsedSec] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const recorderState = useAudioRecorderState(recorder, 250);
   const [otherOnline, setOtherOnline] = useState(false);
   const [otherTyping, setOtherTyping] = useState(false);
 
@@ -103,6 +111,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
   const typingStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [kbOpen, setKbOpen] = useState(false);
   const [androidKbPad, setAndroidKbPad] = useState(0);
+  const msgTouchRef = useRef({ x: 0, y: 0 });
 
   const stopTypingNow = useCallback(() => {
     if (typingStopTimerRef.current) {
@@ -292,6 +301,18 @@ function ChatScreen({ id, initialTopic, initialTab }: {
     };
   }, [targetUserId, resolvedClientId, filterTopic, isClient, tab, user?.uid]);
 
+  const appendSentMessage = useCallback((msg: ChatMessage) => {
+    if (filterTopic === 'all' || filterTopic === composeTopic) {
+      setMessages((cur) => {
+        const list = cur ?? [];
+        return list.some((m) => m.id === msg.id) ? list : [...list, msg];
+      });
+      requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: true }));
+    } else {
+      setFilterTopic('all');
+    }
+  }, [filterTopic, composeTopic]);
+
   async function sendText() {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
@@ -301,15 +322,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
     try {
       const r = await chatApi.send(targetUserId, { text: trimmed, topic: composeTopic });
       setText('');
-      if (filterTopic === 'all' || filterTopic === composeTopic) {
-        setMessages((cur) => {
-          const list = cur ?? [];
-          return list.some((m) => m.id === r.message.id) ? list : [...list, r.message];
-        });
-        requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: true }));
-      } else {
-        setFilterTopic('all');
-      }
+      appendSentMessage(r.message);
     } catch (e) {
       if (e instanceof ApiError && e.status === 0 && user) {
         const queuedItem = {
@@ -324,12 +337,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
         };
         await enqueueOutbox(user.uid, queuedItem);
         setText('');
-        if (filterTopic === 'all' || filterTopic === composeTopic) {
-          setMessages((cur) => [...(cur ?? []), queuedToChatMessage(queuedItem)]);
-          requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: true }));
-        } else {
-          setFilterTopic('all');
-        }
+        appendSentMessage(queuedToChatMessage(queuedItem));
       } else {
         setError(e instanceof ApiError ? e.message : 'Could not send message.');
       }
@@ -338,9 +346,33 @@ function ChatScreen({ id, initialTopic, initialTab }: {
     }
   }
 
-  async function sendImage() {
-    if (uploading || sending) return;
-    const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.75 });
+  useEffect(() => {
+    if (!recording) return;
+    const startedAt = Date.now();
+    const timer = setInterval(() => {
+      setRecordElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
+    }, 250);
+    return () => clearInterval(timer);
+  }, [recording]);
+
+  async function sendImage(source: 'library' | 'camera' = 'library') {
+    if (uploading || sending || recording) return;
+    if (source === 'camera' && Platform.OS !== 'web') {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        const openSettings = await confirm(
+          'Camera needed',
+          'Allow ShamFit to use the camera to take and share photos.',
+          'Open Settings',
+          { icon: 'camera-outline' },
+        );
+        if (openSettings) void Linking.openSettings();
+        return;
+      }
+    }
+    const picked = source === 'camera'
+      ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.75 })
+      : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.75 });
     if (picked.canceled || !picked.assets[0]) return;
     stopTypingNow();
     setUploading(true);
@@ -353,18 +385,85 @@ function ChatScreen({ id, initialTopic, initialTab }: {
         topic: composeTopic,
       });
       setText('');
-      if (filterTopic === 'all' || filterTopic === composeTopic) {
-        setMessages((cur) => {
-          const list = cur ?? [];
-          return list.some((m) => m.id === r.message.id) ? list : [...list, r.message];
-        });
-        requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: true }));
-      } else {
-        setFilterTopic('all');
-      }
+      appendSentMessage(r.message);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Could not send image.');
     } finally {
+      setUploading(false);
+    }
+  }
+
+  async function promptMicForVoiceNote() {
+    const openSettings = await confirm(
+      'Microphone needed',
+      'Allow ShamFit to record voice messages in chat.',
+      Platform.OS === 'web' ? 'OK' : 'Open Settings',
+      { hideCancel: Platform.OS === 'web', icon: 'mic-off-outline' },
+    );
+    if (openSettings && Platform.OS !== 'web') void Linking.openSettings();
+  }
+
+  async function startVoiceRecording() {
+    if (uploading || sending || recording) return;
+    setError(null);
+    setRecordElapsedSec(0);
+    try {
+      const perm = await requestRecordingPermissionsAsync();
+      if (!perm.granted) {
+        await promptMicForVoiceNote();
+        return;
+      }
+      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+      await recorder.prepareToRecordAsync();
+      recorder.record();
+      setRecording(true);
+    } catch {
+      setRecording(false);
+      await setAudioModeAsync({ allowsRecording: false }).catch(() => {});
+      setError('Could not start voice recording on this device.');
+    }
+  }
+
+  async function cancelVoiceRecording() {
+    if (!recording) return;
+    setRecording(false);
+    setRecordElapsedSec(0);
+    try {
+      await recorder.stop();
+    } catch {
+      // Ignore already-stopped errors.
+    } finally {
+      await setAudioModeAsync({ allowsRecording: false }).catch(() => {});
+    }
+  }
+
+  async function sendVoiceRecording() {
+    if (!recording || uploading || sending) return;
+    const durationSec = Math.max(
+      1,
+      Math.round((recorderState.durationMillis > 0 ? recorderState.durationMillis / 1000 : recordElapsedSec)),
+    );
+    setRecording(false);
+    setRecordElapsedSec(0);
+    setUploading(true);
+    setError(null);
+    stopTypingNow();
+    try {
+      await recorder.stop();
+      const uri = recorder.uri ?? recorder.getStatus().url;
+      await setAudioModeAsync({ allowsRecording: false }).catch(() => {});
+      if (!uri) throw new Error('No audio recorded');
+      const audioUrl = await uploadChatAudio(uri);
+      const r = await chatApi.send(targetUserId, {
+        audioUrl,
+        audioDurationSeconds: durationSec,
+        topic: composeTopic,
+      });
+      appendSentMessage(r.message);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Could not send voice message.');
+    } finally {
+      await setAudioModeAsync({ allowsRecording: false }).catch(() => {});
       setUploading(false);
     }
   }
@@ -545,7 +644,8 @@ function ChatScreen({ id, initialTopic, initialTab }: {
         )}
 
         {tab === 'feedback' ? (
-          <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40, gap: 14 }} keyboardShouldPersistTaps="handled">
+          <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40, gap: 14 }} keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={KEYBOARD_DISMISS_MODE}>
             <FeedbackPanel p={p} userId={targetUserId} clientName={chatName} />
           </ScrollView>
         ) : (
@@ -553,6 +653,16 @@ function ChatScreen({ id, initialTopic, initialTab }: {
             <ScrollView ref={scroller} style={{ flex: 1, backgroundColor: '#0A0B0D' }}
               contentContainerStyle={{ padding: 14, gap: 8 }}
               keyboardShouldPersistTaps="handled"
+              keyboardDismissMode={KEYBOARD_DISMISS_MODE}
+              onTouchStart={(e) => {
+                msgTouchRef.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY };
+              }}
+              onTouchEnd={(e) => {
+                if (!kbOpen) return;
+                const dx = e.nativeEvent.pageX - msgTouchRef.current.x;
+                const dy = e.nativeEvent.pageY - msgTouchRef.current.y;
+                if (Math.hypot(dx, dy) < 8) Keyboard.dismiss();
+              }}
               onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: false })}>
               {!visibleMessages && !error && <Loading />}
               {visibleMessages && visibleMessages.length === 0 && !otherTyping && (
@@ -617,6 +727,16 @@ function ChatScreen({ id, initialTopic, initialTab }: {
                       <Image source={{ uri: m.imageUrl }} style={{ width: 210, maxWidth: '100%', height: 170, borderRadius: 10 }}
                         contentFit="cover" cachePolicy="memory-disk" />
                     )}
+                    {m.audioUrl && (
+                      <VoiceMessageBubble
+                        uri={m.audioUrl}
+                        durationSeconds={m.audioDurationSeconds}
+                        accent={p.accent}
+                        text={p.text}
+                        muted={p.textSecondary}
+                        mine={mine}
+                      />
+                    )}
                     {m.text ? <Text style={{ color: p.text, fontSize: 15, lineHeight: 20 }}>{m.text}</Text> : null}
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-end', marginTop: 1 }}>
                       <Text style={{ color: p.textSecondary, fontSize: 10.5 }}>
@@ -661,75 +781,116 @@ function ChatScreen({ id, initialTopic, initialTab }: {
                   })}
                 </View>
               )}
-              <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
-                <View style={{
-                  flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 4,
-                  backgroundColor: p.card, borderRadius: 24, borderWidth: 1, borderColor: p.border,
-                  paddingHorizontal: 8, paddingVertical: 4, minHeight: 46,
-                }}>
-                  <Pressable onPress={() => void sendImage()} disabled={uploading} hitSlop={6} accessibilityLabel="Send photo"
-                    style={{ width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' }}>
-                    <Ionicons name={uploading ? 'cloud-upload-outline' : 'attach-outline'} size={22} color={p.textSecondary} />
-                  </Pressable>
-                  <TextInput
-                    value={text}
-                    onChangeText={handleTextChange}
-                    onBlur={stopTypingNow}
-                    placeholder={composeTopic === 'workout'
-                      ? 'Ask or reply about workout...'
-                      : composeTopic === 'diet'
-                      ? 'Ask or reply about diet...'
-                      : 'Type a message'}
-                    placeholderTextColor={p.textSecondary + '99'}
-                    selectionColor={p.accent}
-                    multiline
-                    maxLength={2000}
-                    returnKeyType="send"
-                    submitBehavior="submit"
-                    onSubmitEditing={() => void sendText()}
-                    onKeyPress={(e) => {
-                      if (Platform.OS === 'web') {
-                        const ne = e.nativeEvent as { key?: string; shiftKey?: boolean };
-                        if (ne.key === 'Enter' && !ne.shiftKey) {
-                          e.preventDefault?.();
-                          void sendText();
-                        }
-                      }
-                    }}
-                    onFocus={() => requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: true }))}
+              {recording ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <View style={{
+                    flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10,
+                    backgroundColor: p.card, borderRadius: 24, borderWidth: 1, borderColor: '#EF444466',
+                    paddingHorizontal: 10, paddingVertical: 6, minHeight: 46,
+                  }}>
+                    <Pressable onPress={() => { void cancelVoiceRecording(); }} hitSlop={8} accessibilityLabel="Cancel recording"
+                      style={{ width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: '#EF444422' }}>
+                      <Ionicons name="trash-outline" size={18} color="#F87171" />
+                    </Pressable>
+                    <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: '#EF4444' }} />
+                    <Text style={{ color: p.text, fontSize: 15, fontWeight: '700', flex: 1 }} numberOfLines={1}>
+                      Recording · {Math.floor((recorderState.durationMillis > 0 ? recorderState.durationMillis / 1000 : recordElapsedSec) / 60)}:
+                      {String(Math.floor((recorderState.durationMillis > 0 ? recorderState.durationMillis / 1000 : recordElapsedSec) % 60)).padStart(2, '0')}
+                    </Text>
+                  </View>
+                  <Pressable onPress={() => { void sendVoiceRecording(); }} accessibilityRole="button" accessibilityLabel="Send voice message"
                     style={{
-                      flex: 1, minWidth: 0, color: p.text, fontSize: Platform.OS === 'web' ? 16 : 15, maxHeight: 110, paddingHorizontal: 6, paddingVertical: 8,
-                      outlineStyle: 'none',
-                    } as never}
-                  />
-                  <Pressable onPress={() => setTopicPickerOpen((o) => !o)} hitSlop={6} accessibilityLabel="Message tag"
-                    style={{
-                      flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 5,
-                      borderRadius: 14, backgroundColor: composeTopic !== 'general' ? TOPIC_COLORS[composeTopic] + '24' : 'transparent',
+                      width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center',
+                      backgroundColor: p.accent,
                     }}>
-                    <Ionicons
-                      name="pricetag-outline"
-                      size={16}
-                      color={composeTopic !== 'general' ? TOPIC_COLORS[composeTopic] : p.textSecondary}
-                    />
-                    {composeTopic !== 'general' && (
-                      <Text style={{ color: TOPIC_COLORS[composeTopic], fontSize: 11, fontWeight: '800' }}>
-                        {composeTopic === 'workout' ? 'Workout' : 'Diet'}
-                      </Text>
-                    )}
+                    <Ionicons name="send" size={19} color={p.onAccent} />
                   </Pressable>
                 </View>
-                <Pressable onPress={() => void sendText()} disabled={sending || !text.trim()} accessibilityRole="button"
-                  style={{
-                    width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center',
-                    backgroundColor: text.trim() ? p.accent : p.card,
-                    borderWidth: text.trim() ? 0 : 1,
-                    borderColor: p.border,
-                    opacity: sending ? 0.6 : 1,
+              ) : (
+                <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
+                  <View style={{
+                    flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 2,
+                    backgroundColor: p.card, borderRadius: 24, borderWidth: 1, borderColor: p.border,
+                    paddingHorizontal: 6, paddingVertical: 4, minHeight: 46,
                   }}>
-                  <Ionicons name="send" size={19} color={text.trim() ? p.onAccent : p.textSecondary} />
-                </Pressable>
-              </View>
+                    <Pressable onPress={() => { void sendImage('library'); }} disabled={uploading} hitSlop={6} accessibilityLabel="Choose photo"
+                      style={{ width: 32, height: 34, borderRadius: 16, alignItems: 'center', justifyContent: 'center' }}>
+                      <Ionicons name={uploading ? 'cloud-upload-outline' : 'attach-outline'} size={21} color={p.textSecondary} />
+                    </Pressable>
+                    <Pressable onPress={() => { void sendImage('camera'); }} disabled={uploading} hitSlop={6} accessibilityLabel="Take a photo"
+                      style={{ width: 32, height: 34, borderRadius: 16, alignItems: 'center', justifyContent: 'center' }}>
+                      <Ionicons name="camera-outline" size={20} color={p.textSecondary} />
+                    </Pressable>
+                    <TextInput
+                      value={text}
+                      onChangeText={handleTextChange}
+                      onBlur={stopTypingNow}
+                      placeholder={composeTopic === 'workout'
+                        ? 'Ask or reply about workout...'
+                        : composeTopic === 'diet'
+                        ? 'Ask or reply about diet...'
+                        : 'Type a message'}
+                      placeholderTextColor={p.textSecondary + '99'}
+                      selectionColor={p.accent}
+                      multiline
+                      maxLength={2000}
+                      returnKeyType="send"
+                      submitBehavior="submit"
+                      onSubmitEditing={() => void sendText()}
+                      onKeyPress={(e) => {
+                        if (Platform.OS === 'web') {
+                          const ne = e.nativeEvent as { key?: string; shiftKey?: boolean };
+                          if (ne.key === 'Enter' && !ne.shiftKey) {
+                            e.preventDefault?.();
+                            void sendText();
+                          }
+                        }
+                      }}
+                      onFocus={() => requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: true }))}
+                      style={{
+                        flex: 1, minWidth: 0, color: p.text, fontSize: Platform.OS === 'web' ? 16 : 15, maxHeight: 110, paddingHorizontal: 6, paddingVertical: 8,
+                        outlineStyle: 'none',
+                      } as never}
+                    />
+                    <Pressable onPress={() => setTopicPickerOpen((o) => !o)} hitSlop={6} accessibilityLabel="Message tag"
+                      style={{
+                        flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 7, paddingVertical: 5,
+                        borderRadius: 14, backgroundColor: composeTopic !== 'general' ? TOPIC_COLORS[composeTopic] + '24' : 'transparent',
+                      }}>
+                      <Ionicons
+                        name="pricetag-outline"
+                        size={16}
+                        color={composeTopic !== 'general' ? TOPIC_COLORS[composeTopic] : p.textSecondary}
+                      />
+                      {composeTopic !== 'general' && (
+                        <Text style={{ color: TOPIC_COLORS[composeTopic], fontSize: 11, fontWeight: '800' }}>
+                          {composeTopic === 'workout' ? 'Workout' : 'Diet'}
+                        </Text>
+                      )}
+                    </Pressable>
+                  </View>
+                  {text.trim() ? (
+                    <Pressable onPress={() => void sendText()} disabled={sending} accessibilityRole="button" accessibilityLabel="Send message"
+                      style={{
+                        width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center',
+                        backgroundColor: p.accent,
+                        opacity: sending ? 0.6 : 1,
+                      }}>
+                      <Ionicons name="send" size={19} color={p.onAccent} />
+                    </Pressable>
+                  ) : (
+                    <Pressable onPress={() => { void startVoiceRecording(); }} disabled={uploading || sending}
+                      accessibilityRole="button" accessibilityLabel="Record voice message"
+                      style={{
+                        width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center',
+                        backgroundColor: p.card, borderWidth: 1, borderColor: p.border,
+                        opacity: uploading || sending ? 0.6 : 1,
+                      }}>
+                      <Ionicons name="mic" size={20} color={p.accent} />
+                    </Pressable>
+                  )}
+                </View>
+              )}
             </View>
           </>
         )}

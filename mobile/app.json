@@ -28,7 +28,6 @@
       },
       "predictiveBackGestureEnabled": false,
       "blockedPermissions": [
-        "android.permission.CAMERA",
         "android.permission.SYSTEM_ALERT_WINDOW"
       ]
     },
@@ -77,7 +76,7 @@
         "expo-image-picker",
         {
           "photosPermission": "ShamFit uses your photos and videos so admins can upload workout videos.",
-          "cameraPermission": false,
+          "cameraPermission": "ShamFit uses your camera to take and share photos in chat.",
           "microphonePermission": "ShamFit uses the microphone for voice calls with your coach."
         }
       ],
