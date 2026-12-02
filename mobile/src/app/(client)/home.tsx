@@ -67,6 +67,7 @@ export default function UserHome() {
             headerRight={<ClientHeaderActions p={p} />}
             hello={`Welcome back, ${first}`}
             title="Your fitness studio"
+            calendar
             subtitle={user.trainerName ? `Coach: ${user.trainerName}` : 'Trainer assignment pending'}
           >
             {user.profileCompleted && (

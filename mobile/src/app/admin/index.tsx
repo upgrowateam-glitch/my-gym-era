@@ -71,6 +71,7 @@ export default function AdminHome() {
             headerRight={<NotificationBell p={p} />}
             hello={`${greeting()}, ${first}`}
             title="Let's run a great gym today"
+            calendar
           >
             {canActTrainer && <Button p={p} small kind="outline" label="Act as Trainer" icon="swap-horizontal-outline" onPress={() => void switchToTrainer()} />}
           </Hero>
