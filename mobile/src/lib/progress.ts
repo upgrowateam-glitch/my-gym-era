@@ -42,6 +42,8 @@ export interface ActivityDay {
   mealsDone: number;
   weightKg: number | null;
   photoCount: number;
+  walkSteps?: number;
+  walkDistanceKm?: number;
   active: boolean;
 }
 
@@ -65,6 +67,8 @@ export interface WeeklyReportItem {
   endBmi: number | null;
   activeDays: number;
   photosCount: number;
+  walkSteps?: number;
+  walkDistanceKm?: number;
 }
 
 export interface ProgressPhoto {
@@ -110,6 +114,15 @@ export interface UserProgress {
     current: WeeklyReportItem;
     weeks: WeeklyReportItem[];
   };
+  walking?: {
+    todaySteps: number;
+    todayDistanceKm: number;
+    weekSteps: number;
+    weekDistanceKm: number;
+    totalSteps: number;
+    totalDistanceKm: number;
+    totalSessions: number;
+  };
   photos: ProgressPhoto[];
 }
 
@@ -133,6 +146,11 @@ export interface ClientProgressSummary {
   activeDays7d: number;
   lastActivityDate: string | null;
   photosCount: number;
+  todaySteps?: number;
+  todayDistanceKm?: number;
+  weekSteps?: number;
+  weekDistanceKm?: number;
+  totalWalkSessions?: number;
 }
 
 export interface StaffProgressSummary {
@@ -147,6 +165,10 @@ export interface StaffProgressSummary {
     weekMealsPlanned: number;
     completedWorkouts: number;
     totalWorkouts: number;
+    todaySteps?: number;
+    todayDistanceKm?: number;
+    weekSteps?: number;
+    weekDistanceKm?: number;
   };
   clients: ClientProgressSummary[];
 }

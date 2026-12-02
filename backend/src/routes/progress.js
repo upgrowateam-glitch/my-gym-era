@@ -19,6 +19,7 @@ import * as v from '../validate.js';
 
 const DAY_MS = 86400000;
 const round1 = (n) => Math.round(n * 10) / 10;
+const round2 = (n) => Math.round(n * 100) / 100;
 const isoDate = (d = new Date()) => (typeof d === 'string' ? d.slice(0, 10) : new Date(d).toISOString().slice(0, 10));
 const addDays = (dateKey, n) => new Date(Date.parse(`${dateKey}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
 /** Monday-start week key for YYYY-MM-DD (0 = Mon … 6 = Sun). */
@@ -139,7 +140,19 @@ export async function loadClientProgressSummaries({ trainerId = null } = {}) {
          FROM diary_weigh_ins WHERE status = 'completed' AND COALESCE(completed_at, scheduled_date)::date BETWEEN $3 AND $4
          UNION ALL
          SELECT user_id, taken_on AS d FROM progress_photos WHERE taken_on BETWEEN $3 AND $4
+         UNION ALL
+         SELECT user_id, walk_date AS d FROM walk_sessions WHERE walk_date BETWEEN $3 AND $4
        ) ev
+       GROUP BY user_id
+     ),
+     walk_stats AS (
+       SELECT user_id,
+              COALESCE(sum(steps) FILTER (WHERE walk_date = $4), 0)::int AS today_steps,
+              COALESCE(sum(distance_meters) FILTER (WHERE walk_date = $4), 0)::int AS today_meters,
+              COALESCE(sum(steps) FILTER (WHERE walk_date BETWEEN $1 AND $4), 0)::int AS week_steps,
+              COALESCE(sum(distance_meters) FILTER (WHERE walk_date BETWEEN $1 AND $4), 0)::int AS week_meters,
+              count(*)::int AS total_sessions
+       FROM walk_sessions
        GROUP BY user_id
      ),
      photo_counts AS (
@@ -156,7 +169,12 @@ export async function loadClientProgressSummaries({ trainerId = null } = {}) {
             COALESCE(wm.done, 0) AS week_meals_done,
             COALESCE(a7.active_days, 0) AS active_days_7d,
             a7.last_date AS last_activity_date,
-            COALESCE(pc.photos_count, 0) AS photos_count
+            COALESCE(pc.photos_count, 0) AS photos_count,
+            COALESCE(ws.today_steps, 0) AS today_steps,
+            COALESCE(ws.today_meters, 0) AS today_meters,
+            COALESCE(ws.week_steps, 0) AS week_steps,
+            COALESCE(ws.week_meters, 0) AS week_meters,
+            COALESCE(ws.total_sessions, 0) AS total_walk_sessions
      FROM users u
      LEFT JOIN client_profiles cp ON cp.user_id = u.id
      LEFT JOIN latest_weight lw ON lw.user_id = u.id
@@ -165,6 +183,7 @@ export async function loadClientProgressSummaries({ trainerId = null } = {}) {
      LEFT JOIN latest_diet ld ON ld.user_id = u.id
      LEFT JOIN wk_meals wm ON wm.user_id = u.id
      LEFT JOIN active_7d a7 ON a7.user_id = u.id
+     LEFT JOIN walk_stats ws ON ws.user_id = u.id
      LEFT JOIN photo_counts pc ON pc.user_id = u.id
      WHERE u.role = 'client' AND NOT u.is_archived ${trainerWhere}
      ORDER BY u.display_name, u.email`,
@@ -209,6 +228,13 @@ export async function loadClientProgressSummaries({ trainerId = null } = {}) {
       activeDays7d: r.active_days_7d,
       lastActivityDate: r.last_activity_date ? isoDate(r.last_activity_date) : null,
       photosCount: r.photos_count,
+      todaySteps: r.today_steps,
+      todayDistanceKm: round2(r.today_meters / 1000),
+      weekSteps: r.week_steps,
+      weekDistanceKm: round2(r.week_meters / 1000),
+      totalWalkSessions: r.total_walk_sessions,
+      _todayMeters: r.today_meters,
+      _weekMeters: r.week_meters,
     };
   });
 
@@ -220,6 +246,10 @@ export async function loadClientProgressSummaries({ trainerId = null } = {}) {
       acc.weekMealsPlanned += c.weekMealsPlanned;
       acc.completedWorkouts += c.completedWorkouts;
       acc.totalWorkouts += c.totalWorkouts;
+      acc.todaySteps += c.todaySteps;
+      acc._todayMeters += c._todayMeters;
+      acc.weekSteps += c.weekSteps;
+      acc._weekMeters += c._weekMeters;
       if (c.activeDays7d > 0) acc.activeClients7d += 1;
       return acc;
     },
@@ -232,10 +262,33 @@ export async function loadClientProgressSummaries({ trainerId = null } = {}) {
       weekMealsPlanned: 0,
       completedWorkouts: 0,
       totalWorkouts: 0,
+      todaySteps: 0,
+      _todayMeters: 0,
+      weekSteps: 0,
+      _weekMeters: 0,
     },
   );
 
-  return { weekStart, weekEnd, totals, clients };
+  const cleanClients = clients.map(({ _todayMeters, _weekMeters, ...rest }) => rest);
+  return {
+    weekStart,
+    weekEnd,
+    totals: {
+      clients: totals.clients,
+      activeClients7d: totals.activeClients7d,
+      weekExercisesDone: totals.weekExercisesDone,
+      weekExercisesPlanned: totals.weekExercisesPlanned,
+      weekMealsDone: totals.weekMealsDone,
+      weekMealsPlanned: totals.weekMealsPlanned,
+      completedWorkouts: totals.completedWorkouts,
+      totalWorkouts: totals.totalWorkouts,
+      todaySteps: totals.todaySteps,
+      todayDistanceKm: round2(totals._todayMeters / 1000),
+      weekSteps: totals.weekSteps,
+      weekDistanceKm: round2(totals._weekMeters / 1000),
+    },
+    clients: cleanClients,
+  };
 }
 
 export const progressRouter = Router({ mergeParams: true });
@@ -253,7 +306,7 @@ progressRouter.get('/progress', async (req, res) => {
   const activityStart = addDays(today, -(days - 1));
   const queryStart = earliestWeekStart < activityStart ? earliestWeekStart : activityStart;
 
-  const [profileRes, weightRes, pendingRes, workoutsRes, exDailyRes, mealsRes, photosRes, dietMeta] = await Promise.all([
+  const [profileRes, weightRes, pendingRes, workoutsRes, exDailyRes, mealsRes, photosRes, walkDailyRes, walkSummaryRes, dietMeta] = await Promise.all([
     query(`SELECT data FROM client_profiles WHERE user_id = $1`, [userId]),
     query(
       `SELECT id, COALESCE(completed_at, requested_at) AS at, weight, 'admin' AS source
@@ -297,6 +350,28 @@ progressRouter.get('/progress', async (req, res) => {
        FROM progress_photos WHERE user_id = $1
        ORDER BY taken_on DESC, created_at DESC`,
       [userId],
+    ),
+    query(
+      `SELECT walk_date AS date,
+              COALESCE(sum(steps), 0)::int AS steps,
+              COALESCE(sum(distance_meters), 0)::int AS distance_meters
+       FROM walk_sessions
+       WHERE user_id = $1 AND walk_date BETWEEN $2 AND $3
+       GROUP BY walk_date`,
+      [userId, queryStart, today],
+    ),
+    query(
+      `SELECT
+         COALESCE(sum(steps) FILTER (WHERE walk_date = $2), 0)::int AS today_steps,
+         COALESCE(sum(distance_meters) FILTER (WHERE walk_date = $2), 0)::int AS today_meters,
+         COALESCE(sum(steps) FILTER (WHERE walk_date BETWEEN $3 AND $2), 0)::int AS week_steps,
+         COALESCE(sum(distance_meters) FILTER (WHERE walk_date BETWEEN $3 AND $2), 0)::int AS week_meters,
+         COALESCE(sum(steps), 0)::int AS total_steps,
+         COALESCE(sum(distance_meters), 0)::int AS total_meters,
+         count(*)::int AS total_sessions
+       FROM walk_sessions
+       WHERE user_id = $1`,
+      [userId, today, currentWeekStart],
     ),
     loadCurrentDietMeta(userId),
   ]);
@@ -370,6 +445,7 @@ progressRouter.get('/progress', async (req, res) => {
   // 3. Daily activity & Weekly report helpers
   const exByDate = new Map(exDailyRes.rows.map((r) => [isoDate(r.date), r]));
   const mealsByDate = new Map(mealsRes.rows.map((r) => [isoDate(r.date), r.done]));
+  const walksByDate = new Map(walkDailyRes.rows.map((r) => [isoDate(r.date), r]));
   const weightByDate = new Map();
   for (const p of loggedPoints) weightByDate.set(p.date, p.weightKg);
   const photosByDate = new Map();
@@ -393,7 +469,10 @@ progressRouter.get('/progress', async (req, res) => {
       : 0;
     const weightKg = weightByDate.get(dateKey) ?? null;
     const photoCount = photosByDate.get(dateKey) ?? 0;
-    const active = exercisesDone > 0 || mealsDone > 0 || weightKg !== null || photoCount > 0;
+    const walk = walksByDate.get(dateKey);
+    const walkSteps = isPastOrToday ? (walk?.steps ?? 0) : 0;
+    const walkMeters = isPastOrToday ? (walk?.distance_meters ?? 0) : 0;
+    const active = exercisesDone > 0 || mealsDone > 0 || weightKg !== null || photoCount > 0 || walkSteps > 0 || walkMeters > 0;
     return {
       date: dateKey,
       exercisesPlanned,
@@ -402,6 +481,8 @@ progressRouter.get('/progress', async (req, res) => {
       mealsDone,
       weightKg,
       photoCount,
+      walkSteps,
+      walkDistanceKm: round2(walkMeters / 1000),
       active,
     };
   };
@@ -444,6 +525,8 @@ progressRouter.get('/progress', async (req, res) => {
     let mealsDone = 0;
     let activeDays = 0;
     let photosCount = 0;
+    let walkSteps = 0;
+    let walkMetersTotal = 0;
     const weekWeights = [];
 
     for (let dIdx = 0; dIdx < 7; dIdx++) {
@@ -460,6 +543,8 @@ progressRouter.get('/progress', async (req, res) => {
       mealsDone += ds.mealsDone;
       if (ds.active) activeDays += 1;
       photosCount += ds.photoCount;
+      walkSteps += ds.walkSteps;
+      walkMetersTotal += Math.round(ds.walkDistanceKm * 1000);
       if (ds.weightKg !== null) weekWeights.push(ds.weightKg);
     }
 
@@ -491,8 +576,12 @@ progressRouter.get('/progress', async (req, res) => {
       endBmi: endWeekBmi?.value ?? null,
       activeDays,
       photosCount,
+      walkSteps,
+      walkDistanceKm: round2(walkMetersTotal / 1000),
     });
   }
+
+  const ws = walkSummaryRes.rows[0] ?? {};
 
   res.json({
     weight: {
@@ -537,6 +626,15 @@ progressRouter.get('/progress', async (req, res) => {
     weeklyReport: {
       current: weeks[0],
       weeks,
+    },
+    walking: {
+      todaySteps: ws.today_steps ?? 0,
+      todayDistanceKm: round2((ws.today_meters ?? 0) / 1000),
+      weekSteps: ws.week_steps ?? 0,
+      weekDistanceKm: round2((ws.week_meters ?? 0) / 1000),
+      totalSteps: ws.total_steps ?? 0,
+      totalDistanceKm: round2((ws.total_meters ?? 0) / 1000),
+      totalSessions: ws.total_sessions ?? 0,
     },
     photos,
   });

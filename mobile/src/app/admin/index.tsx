@@ -22,6 +22,7 @@ import { ADMIN as p } from '@/theme/palettes';
 import { library } from '@/lib/workouts';
 import { foodsApi } from '@/lib/nutrition';
 import { progressApi } from '@/lib/progress';
+import { formatSteps } from '@/lib/walks';
 import { notificationsApi } from '@/lib/notifications';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
 import { AdminActivityPanel } from '@/components/staff/AdminActivityPanel';
@@ -230,8 +231,9 @@ export default function AdminDashboard() {
                       <Mini label="Workouts" value={`${d.progress.totals.completedWorkouts}/${d.progress.totals.totalWorkouts}`} />
                       <Mini label="Exercises (wk)" value={d.progress.totals.weekExercisesPlanned ? `${Math.round((d.progress.totals.weekExercisesDone / d.progress.totals.weekExercisesPlanned) * 100)}%` : '—'} />
                       <Mini label="Meals (wk)" value={d.progress.totals.weekMealsPlanned ? `${Math.round((d.progress.totals.weekMealsDone / d.progress.totals.weekMealsPlanned) * 100)}%` : '—'} />
+                      <Mini label="Walks (wk)" value={`${formatSteps(d.progress.totals.weekSteps ?? 0)} · ${(d.progress.totals.weekDistanceKm ?? 0).toFixed(1)} km`} />
                     </MiniRow>
-                    <Muted>Open any user to view their weight &amp; BMI history, daily activity, weekly report and progress photos.</Muted>
+                    <Muted>Open any user to view their walking records, weight &amp; BMI history, daily activity, weekly report and progress photos.</Muted>
                   </>
                 )}
               </Panel>

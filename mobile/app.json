@@ -101,6 +101,25 @@
           "microphonePermission": "ShamFit uses the microphone for voice calls with your coach."
         }
       ],
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "ShamFit uses your location in the background so your walks record accurate distance even when your phone is locked.",
+          "locationAlwaysPermission": "ShamFit uses your location in the background to track walking distance continuously.",
+          "locationWhenInUsePermission": "ShamFit uses your location to record walking distance in kilometers.",
+          "motionUsagePermission": "ShamFit uses your device motion and pedometer to count walking steps accurately.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true,
+          "isAndroidMotionActivityEnabled": true
+        }
+      ],
+      [
+        "expo-sensors",
+        {
+          "motionPermission": "ShamFit uses your device step sensor and motion activity to count walking steps."
+        }
+      ],
       "expo-asset"
     ],
     "extra": {

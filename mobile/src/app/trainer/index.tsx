@@ -9,6 +9,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
 import { progressApi, type StaffProgressSummary } from '@/lib/progress';
+import { formatSteps } from '@/lib/walks';
 import { coachFeedbackApi, type CoachFeedback } from '@/lib/chat';
 import { subscribeChatEvent } from '@/lib/socket';
 import { useApi } from '@/lib/useApi';
@@ -145,18 +146,22 @@ export default function TrainerDashboard() {
                       <Mini label="Workouts" value={`${prog.totals.completedWorkouts}/${prog.totals.totalWorkouts}`} />
                       <Mini label="Exercises (wk)" value={prog.totals.weekExercisesPlanned ? `${Math.round((prog.totals.weekExercisesDone / prog.totals.weekExercisesPlanned) * 100)}%` : '—'} />
                       <Mini label="Meals (wk)" value={prog.totals.weekMealsPlanned ? `${Math.round((prog.totals.weekMealsDone / prog.totals.weekMealsPlanned) * 100)}%` : '—'} />
+                      <Mini label="Walks (wk)" value={`${formatSteps(prog.totals.weekSteps ?? 0)} · ${(prog.totals.weekDistanceKm ?? 0).toFixed(1)} km`} />
                     </MiniRow>
                     {prog.clients.slice(0, 5).map((c) => {
                       const exPct = c.weekExercisesPlanned ? `${Math.round((c.weekExercisesDone / c.weekExercisesPlanned) * 100)}% ex.` : 'No workouts';
                       const wt = c.currentWeightKg !== null ? `${c.currentWeightKg} kg` : 'No weigh-in';
                       const bmi = c.bmi !== null ? `BMI ${c.bmi.toFixed(1)}` : null;
+                      const walk = (c.weekSteps ?? 0) > 0 || (c.weekDistanceKm ?? 0) > 0
+                        ? `${formatSteps(c.weekSteps ?? 0)} steps (${(c.weekDistanceKm ?? 0).toFixed(1)} km wk)`
+                        : null;
                       return (
                         <PersonRow key={c.uid} name={c.displayName || c.email} onPress={() => router.push(`/member/${c.uid}`)}
                           right={`${c.activeDays7d}/7d`}
-                          detail={[wt, bmi, exPct].filter(Boolean).join(' · ')} />
+                          detail={[wt, bmi, exPct, walk].filter(Boolean).join(' · ')} />
                       );
                     })}
-                    <Muted>Showing only users assigned to you. Tap a user for their full progress &amp; photos.</Muted>
+                    <Muted>Showing only users assigned to you. Tap a user for their walking records, full progress &amp; photos.</Muted>
                   </>
                 )}
               </Panel>

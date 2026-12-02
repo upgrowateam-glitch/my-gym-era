@@ -39,6 +39,7 @@ import { SECTIONS, validateSection, toPublicFitness } from '../users/fitnessProf
 import { plansRouter } from './plans.js';
 import { weightRouter } from './weight.js';
 import { progressRouter } from './progress.js';
+import { walksRouter } from './walks.js';
 import { coachFeedbackRouter } from './coachFeedback.js';
 
 export const usersRouter = Router();
@@ -419,4 +420,5 @@ userRouter.post('/fitness-profile/complete', selfOrAdmin, async (req, res) => {
 userRouter.use('/plans', plansRouter);
 userRouter.use('/', weightRouter);
 userRouter.use('/', progressRouter);
+userRouter.use('/', walksRouter);
 userRouter.use('/coach-feedback', coachFeedbackRouter);

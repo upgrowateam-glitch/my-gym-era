@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { attachPushListeners, registerDeviceForPushNotifications } from '@/lib/pushNotifications';
+import '@/lib/walkTracker';
 import { UpdateBanner } from '@/components/UpdateBanner';
 import { CallManager } from '@/components/calls/CallManager';
 import { ConfirmHost } from '@/lib/confirm';

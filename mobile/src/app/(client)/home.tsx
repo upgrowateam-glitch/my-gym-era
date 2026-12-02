@@ -11,8 +11,10 @@ import { Avatar, Button, Card, KEYBOARD_DISMISS_MODE, SectionTitle } from '@/com
 import { useApi } from '@/lib/useApi';
 import { todayKey, workouts } from '@/lib/workouts';
 import { plansApi } from '@/lib/nutrition';
+import { formatSteps, walksApi } from '@/lib/walks';
 import { useUnreadChatCount } from '@/lib/chat';
 import { WorkoutRow } from '@/components/library/WorkoutList';
+import { WalkTrackerCard } from '@/components/walks/WalkPanels';
 import { ClientHeaderActions } from '@/components/notifications/NotificationBell';
 import {
   ACCENTS, dashboardStyles, Grid, Hero, HomeActionStrip, TWO_COLUMNS_MIN, USER_HERO_IMAGE,
@@ -23,6 +25,7 @@ export default function UserHome() {
   const { user } = useAuth();
   const list = useApi(() => workouts.of('me'), 'workouts:me');
   const diet = useApi(() => plansApi.of('me'), 'nutrition-plans:me');
+  const walkFeed = useApi(() => walksApi.of('me', 14, 10), 'walks:me');
   const unread = useUnreadChatCount(undefined, !!user);
   const [width, setWidth] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -37,7 +40,7 @@ export default function UserHome() {
   async function onRefresh() {
     setRefreshing(true);
     try {
-      await Promise.all([list.reload(), diet.reload()]);
+      await Promise.all([list.reload(), diet.reload(), walkFeed.reload()]);
     } finally {
       setRefreshing(false);
     }
@@ -104,7 +107,9 @@ export default function UserHome() {
               },
               {
                 icon: 'trending-up-outline', label: 'Progress & BMI',
-                detail: 'Weigh-ins & report',
+                detail: walkFeed.data?.summary.todaySteps
+                  ? `${formatSteps(walkFeed.data.summary.todaySteps)} steps today`
+                  : 'Weigh-ins & report',
                 onPress: () => router.push('/report'),
               },
             ]}
@@ -112,6 +117,12 @@ export default function UserHome() {
 
           <Grid twoCols={twoCols}>
             <View style={{ gap: 14 }}>
+              <WalkTrackerCard
+                p={p}
+                compact
+                todaySummary={walkFeed.data ? { steps: walkFeed.data.summary.todaySteps, distanceKm: walkFeed.data.summary.todayDistanceKm } : null}
+                onSaved={() => { void walkFeed.reload(); }}
+              />
               <Card p={p} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, borderColor: ACCENTS.user + '33' }}>
                 <Avatar p={p} name={user.displayName || user.email} size={50} />
                 <View style={{ flex: 1, minWidth: 0, gap: 3 }}>

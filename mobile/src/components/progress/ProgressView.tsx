@@ -16,6 +16,8 @@ import {
   progressApi, uploadProgressPhoto, type ActivityDay, type ProgressPhoto, type UserProgress, type WeeklyReportItem,
 } from '@/lib/progress';
 import { dayLabel } from '@/lib/workouts';
+import { formatSteps } from '@/lib/walks';
+import { WalkRecordsPanel, WalkTrackerCard } from '@/components/walks/WalkPanels';
 import { Button, Card, Field, Notice, type Palette } from '@/components/ui/UI';
 import { AMBER, GREEN, Loading, Muted, Panel, shortDate } from '@/components/staff/DashboardUI';
 
@@ -53,6 +55,7 @@ export function ProgressView({ p, userId, isSelf = false, canEditPhotos = isSelf
   const [caption, setCaption] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [requestingWeighIn, setRequestingWeighIn] = useState(false);
+  const [walkRefreshSignal, setWalkRefreshSignal] = useState(0);
   const [zoomPhoto, setZoomPhoto] = useState<ProgressPhoto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -171,7 +174,24 @@ export function ProgressView({ p, userId, isSelf = false, canEditPhotos = isSelf
           value={`${d.dailyActivity.streakDays} ${d.dailyActivity.streakDays === 1 ? 'day' : 'days'}`}
           note={`${d.dailyActivity.activeDays}/${d.dailyActivity.days.length} days active`}
           noteColor={d.dailyActivity.streakDays > 0 ? GREEN : p.textSecondary} />
+        <StatTile p={p} icon="walk-outline" label="Walking (wk)"
+          value={d.walking ? `${formatSteps(d.walking.weekSteps)} steps` : '0 steps'}
+          note={d.walking ? `${d.walking.weekDistanceKm.toFixed(2)} km · ${formatSteps(d.walking.todaySteps)} today` : 'No walks logged'}
+          noteColor={d.walking && d.walking.todaySteps > 0 ? GREEN : p.textSecondary} />
       </View>
+
+      {/* Live Walking Detector (User only) */}
+      {isSelf && (
+        <WalkTrackerCard
+          p={p}
+          heightCm={d.bmi.heightCm}
+          todaySummary={d.walking ? { steps: d.walking.todaySteps, distanceKm: d.walking.todayDistanceKm } : null}
+          onSaved={() => {
+            setWalkRefreshSignal((n) => n + 1);
+            void res.reload();
+          }}
+        />
+      )}
 
       {/* Log weight (User only) */}
       {isSelf && (
@@ -262,8 +282,16 @@ export function ProgressView({ p, userId, isSelf = false, canEditPhotos = isSelf
       {/* Daily Activity */}
       <Panel title={`Daily activity (last ${d.dailyActivity.days.length} days)`} icon="pulse-outline">
         <ActivityStrip p={p} days={d.dailyActivity.days} />
-        <Muted>Gold = exercises done · green = meals followed · dot = weight or photo logged.</Muted>
+        <Muted>Gold = exercises done · green = meals followed · dot = weight, photo or walk logged.</Muted>
       </Panel>
+
+      {/* Walking Records (User + assigned Trainer + Admin) */}
+      <WalkRecordsPanel
+        p={p}
+        userId={userId}
+        canDelete={isSelf || canEditPhotos}
+        refreshSignal={walkRefreshSignal}
+      />
 
       {/* Workout completion */}
       <Panel title="Workout completion" icon="checkmark-done-outline">
@@ -434,7 +462,7 @@ function ActivityStrip({ p, days }: { p: Palette; days: ActivityDay[] }) {
               {bar(exPct, p.accent)}
               {bar(mealPct, GREEN)}
             </View>
-            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: d.weightKg !== null || d.photoCount > 0 ? AMBER : 'transparent' }} />
+            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: d.weightKg !== null || d.photoCount > 0 || (d.walkSteps ?? 0) > 0 ? AMBER : 'transparent' }} />
             <Text style={{ color: p.textSecondary, fontSize: 9.5 }}>
               {new Date(`${d.date}T00:00:00`).getDate()}
             </Text>
