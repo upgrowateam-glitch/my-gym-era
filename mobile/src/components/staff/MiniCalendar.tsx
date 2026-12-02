@@ -1,24 +1,38 @@
-// A small desk calendar for the Home banner (like a spiral-bound paper desk
-// calendar on a stand): big month number + month name, the year, and the
-// dates (SUN header in red, SAT in blue). Today has a gold circle.
-// It moves to the next date by itself at midnight.
+// A cute doodle desk calendar for the Home banner (in ShamFit gold): a cream
+// page with chunky gold rings and a little heart, two coloured pages stacked
+// behind it, and the pages flutter gently as if in a small breeze.
+// Shows the dates of this month; today has a gold circle. It moves to the
+// next date by itself at midnight.
 
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { font } from '@/theme/colors';
 
-const WEEK = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
-const MONTHS = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
-const PAPER = '#FBFAF6';
-const INK = '#1F1D1B';
-const RED = '#B4463C';
-const BLUE = '#2F5C8A';
-const CELL = 20;
-const WIDTH = CELL * 7 + 14;
-const COILS = 6;
+const WEEK = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const PAPER = '#FFF9EE';
+const INK = '#2E2822';
+const LINE = '#5A4A36';        // soft dark outline
+const GOLD = '#C9A66B';         // ShamFit gold
+const GOLD_LIGHT = '#E8CF9F';
+const BRONZE = '#9C7A45';
+const CELL = 19;
+const W = CELL * 7 + 16;
 
-const dayColor = (col: number) => (col === 0 ? RED : col === 6 ? BLUE : INK);
+/** A gentle back-and-forth "breeze" rotation, each page with its own speed. */
+function useFlutter(degrees: number, ms: number, delay: number) {
+  const [v] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    const go = (to: number) => Animated.timing(v, { toValue: to, duration: ms, easing: Easing.inOut(Easing.sin), useNativeDriver: true });
+    const loop = Animated.loop(Animated.sequence([Animated.delay(delay), go(1), go(-0.6), go(0.4), go(0)]));
+    loop.start();
+    return () => loop.stop();
+  }, [v, ms, delay]);
+  return v.interpolate({ inputRange: [-1, 1], outputRange: [`${-degrees}deg`, `${degrees}deg`] });
+}
 
-export function MiniCalendar({ accent }: { accent: string; text?: string; muted?: string }) {
+export function MiniCalendar(_props: { accent?: string; text?: string; muted?: string }) {
   const [now, setNow] = useState(() => new Date());
   // Re-check just after midnight so the mark moves to the new day.
   useEffect(() => {
@@ -27,6 +41,10 @@ export function MiniCalendar({ accent }: { accent: string; text?: string; muted?
     return () => clearTimeout(t);
   }, [now]);
 
+  const front = useFlutter(1.6, 1400, 0);
+  const middle = useFlutter(2.6, 1700, 250);
+  const back = useFlutter(3.4, 2000, 500);
+
   const year = now.getFullYear();
   const month = now.getMonth();
   const today = now.getDate();
@@ -34,73 +52,60 @@ export function MiniCalendar({ accent }: { accent: string; text?: string; muted?
   const lead = new Date(year, month, 1).getDay(); // Sunday first
   const cells: (number | null)[] = [...Array(lead).fill(null), ...Array.from({ length: days }, (_, i) => i + 1)];
   while (cells.length % 7) cells.push(null);
+  const rows = cells.length / 7;
+  const pageH = 46 + rows * 17;
 
   return (
-    <View style={{ width: WIDTH + 8, alignItems: 'center' }}
-      accessibilityLabel={`Calendar: ${MONTHS[month].toLowerCase()} ${year}, today is the ${today}th`}>
-      {/* Pages behind (the stand) */}
-      <View style={[st.back, { bottom: -6, width: WIDTH - 10, opacity: 0.55 }]} />
-      <View style={[st.back, { bottom: -3, width: WIDTH - 4, opacity: 0.8 }]} />
+    <View style={{ width: W + 26, height: pageH + 30 }}
+      accessibilityLabel={`Calendar: ${MONTHS[month]} ${year}, today is the ${today}th`}>
+      {/* Pages stacked behind, fluttering a little more */}
+      <Animated.View style={[st.page, { height: pageH, backgroundColor: BRONZE, left: 20, top: 18, transform: [{ rotate: back }] }]} />
+      <Animated.View style={[st.page, { height: pageH, backgroundColor: GOLD_LIGHT, left: 10, top: 13, transform: [{ rotate: middle }] }]} />
 
-      <View style={st.paper}>
-        {/* Spiral binding: metal coils through holes in the paper */}
-        <View style={st.coils}>
-          {Array.from({ length: COILS }, (_, i) => (
-            <View key={i} style={{ alignItems: 'center' }}>
-              <View style={st.coil} />
-              <View style={st.hole} />
-            </View>
+      {/* Front page */}
+      <Animated.View style={[st.page, { height: pageH, backgroundColor: PAPER, left: 0, top: 8, transform: [{ rotate: front }] }]}>
+        <View style={st.heartRow}>
+          <Text style={st.monthName}>{MONTHS[month]} {year}</Text>
+          <Ionicons name="heart" size={10} color={GOLD} />
+        </View>
+        <View style={st.row}>
+          {WEEK.map((w, i) => (
+            <Text key={i} style={[st.cell, st.head, { color: i === 0 || i === 6 ? GOLD : INK }]}>{w}</Text>
           ))}
         </View>
-
-        {/* Big month number + month name, year on the right */}
-        <View style={st.header}>
-          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 5 }}>
-            <Text style={st.monthNum}>{month + 1}</Text>
-            <Text style={st.monthName}>{MONTHS[month]}</Text>
-          </View>
-          <Text style={st.year}>{year}</Text>
-        </View>
-
-        <View style={st.row}>
-          {WEEK.map((w, i) => <Text key={w} style={[st.cell, st.head, { color: dayColor(i) }]}>{w}</Text>)}
-        </View>
-        {Array.from({ length: cells.length / 7 }, (_, r) => (
+        {Array.from({ length: rows }, (_, r) => (
           <View key={r} style={st.row}>
             {cells.slice(r * 7, r * 7 + 7).map((d, i) => (
               <View key={i} style={st.cell}>
                 {d === today ? (
-                  <View style={[st.today, { backgroundColor: accent }]}>
-                    <Text style={[st.date, { color: '#17120A' }]}>{d}</Text>
-                  </View>
-                ) : d ? (
-                  <Text style={[st.date, { color: INK }]}>{d}</Text>
-                ) : null}
+                  <View style={st.today}><Text style={[st.date, { color: '#17120A' }]}>{d}</Text></View>
+                ) : d ? <Text style={st.date}>{d}</Text> : null}
               </View>
             ))}
           </View>
         ))}
+      </Animated.View>
+
+      {/* Chunky gold rings over the top edge */}
+      <View style={st.rings}>
+        {[0, 1, 2, 3].map((i) => <View key={i} style={st.ring} />)}
       </View>
     </View>
   );
 }
 
 const st = StyleSheet.create({
-  paper: {
-    width: WIDTH, backgroundColor: PAPER, borderRadius: 5, paddingHorizontal: 7, paddingBottom: 7,
-    shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 8, shadowOffset: { width: 0, height: 5 }, elevation: 6,
+  page: {
+    position: 'absolute', width: W, borderRadius: 12, borderWidth: 2.5, borderColor: LINE,
+    transformOrigin: 'top', paddingHorizontal: 6, paddingTop: 12,
   },
-  back: { position: 'absolute', height: 16, borderRadius: 6, backgroundColor: '#E4E0D6', alignSelf: 'center' },
-  coils: { flexDirection: 'row', justifyContent: 'space-around', marginTop: -7, marginHorizontal: 5 },
-  coil: { width: 6, height: 12, borderRadius: 3, borderWidth: 1.5, borderColor: '#A9A9AD', backgroundColor: '#D9D9DD' },
-  hole: { width: 5, height: 3, borderRadius: 2, backgroundColor: '#3B3A38', marginTop: -3 },
-  header: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', paddingHorizontal: 3, marginTop: 2, marginBottom: 3 },
-  monthNum: { color: INK, fontSize: 19, fontWeight: '900', lineHeight: 21 },
-  monthName: { color: INK, fontSize: 7.5, fontWeight: '800', letterSpacing: 0.5, marginBottom: 3 },
-  year: { color: INK, fontSize: 8.5, fontWeight: '800', marginBottom: 3 },
+  rings: { position: 'absolute', top: 0, left: 18, right: 30, flexDirection: 'row', justifyContent: 'space-between' },
+  ring: { width: 9, height: 18, borderRadius: 5, borderWidth: 3, borderColor: GOLD, backgroundColor: 'transparent' },
+  heartRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, marginBottom: 2 },
+  monthName: { color: INK, fontSize: 9, fontFamily: font.bold },
   row: { flexDirection: 'row' },
-  cell: { width: CELL, height: 16, alignItems: 'center', justifyContent: 'center' },
-  head: { fontSize: 6, fontWeight: '900' },
-  date: { fontSize: 9.5, fontWeight: '800' },
-  today: { width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  cell: { width: CELL, height: 17, alignItems: 'center', justifyContent: 'center' },
+  head: { fontSize: 10.5, fontFamily: font.extrabold },
+  date: { color: INK, fontSize: 10, fontFamily: font.semibold },
+  today: { width: 16, height: 16, borderRadius: 8, backgroundColor: GOLD, alignItems: 'center', justifyContent: 'center' },
 });
