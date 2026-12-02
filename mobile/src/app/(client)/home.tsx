@@ -7,17 +7,16 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/lib/auth';
-import { Button, Card, KEYBOARD_DISMISS_MODE, SectionTitle } from '@/components/ui/UI';
+import { Button, Card, KEYBOARD_DISMISS_MODE } from '@/components/ui/UI';
 import { useApi } from '@/lib/useApi';
 import { todayKey, workouts } from '@/lib/workouts';
 import { plansApi } from '@/lib/nutrition';
 import { formatSteps, walksApi } from '@/lib/walks';
 import { useUnreadChatCount } from '@/lib/chat';
-import { WorkoutRow } from '@/components/library/WorkoutList';
 import { WalkTrackerCard } from '@/components/walks/WalkPanels';
 import { ClientHeaderActions } from '@/components/notifications/NotificationBell';
 import {
-  ACCENTS, HOME_BACKGROUNDS, HomeBackground, dashboardStyles, Grid, Hero, HomeActionStrip, TWO_COLUMNS_MIN, USER_HERO_IMAGE,
+  ACCENTS, HOME_BACKGROUNDS, HomeBackground, dashboardStyles, Hero, HomeActionStrip, TWO_COLUMNS_MIN, USER_HERO_IMAGE,
 } from '@/components/staff/DashboardUI';
 import { USER as p } from '@/theme/palettes';
 
@@ -105,8 +104,7 @@ export default function UserHome() {
             ]}
           />
 
-          <Grid twoCols={twoCols}>
-            <View style={{ gap: 14 }}>
+          <View style={{ gap: 14 }}>
               <WalkTrackerCard
                 p={p}
                 compact
@@ -128,23 +126,7 @@ export default function UserHome() {
                   <Button p={p} label="Continue profile" icon="arrow-forward" onPress={() => router.push('/profile-setup')} />
                 </Card>
               )}
-            </View>
-
-            <View style={{ gap: 14 }}>
-              <SectionTitle p={p} right={<Button p={p} small kind="outline" label="All workouts" onPress={() => router.push({ pathname: '/wellness', params: { tab: 'workouts' } })} />}>
-                Today&apos;s workout
-              </SectionTitle>
-              {todays.length > 0 ? todays.map((w) => <WorkoutRow key={w.id} p={p} w={w} />) : (
-                <Card p={p} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                  <Ionicons name="barbell-outline" size={24} color={p.textSecondary} />
-                  <Text style={{ color: p.textSecondary, fontSize: 14, flex: 1 }}>
-                    {list.data === null ? 'Loading…' : next ? 'No workout today. Your next one is below.' : 'No workout for today. Your trainer will send workouts here.'}
-                  </Text>
-                </Card>
-              )}
-              {todays.length === 0 && next && <WorkoutRow p={p} w={next} />}
-            </View>
-          </Grid>
+          </View>
         </View>
       </ScrollView>
     </SafeAreaView>
