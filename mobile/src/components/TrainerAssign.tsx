@@ -5,6 +5,7 @@
 import { Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ROLE_LABELS, type TrainerSummary, type User } from '@/lib/types';
+import { useAuth } from '@/lib/auth';
 import { Button, type Palette } from './ui/UI';
 
 export function TrainerAssign({ p, user, trainers, open, busy, onToggle, onAssign }: {
@@ -17,6 +18,10 @@ export function TrainerAssign({ p, user, trainers, open, busy, onToggle, onAssig
   onToggle(): void;
   onAssign(trainerId: string | null): void;
 }) {
+  const { user: me } = useAuth();
+  const visibleTrainers = trainers
+    ? trainers.filter((t) => me?.role === 'super_admin' || t.role !== 'super_admin')
+    : null;
   const assigned = !!user.trainerId;
 
   return (
@@ -32,13 +37,13 @@ export function TrainerAssign({ p, user, trainers, open, busy, onToggle, onAssig
 
       {open && (
         <View style={{ gap: 6, paddingTop: 2 }}>
-          {trainers === null && <Text style={{ color: p.textSecondary }}>Loading trainers…</Text>}
-          {trainers?.length === 0 && (
+          {visibleTrainers === null && <Text style={{ color: p.textSecondary }}>Loading trainers…</Text>}
+          {visibleTrainers?.length === 0 && (
             <Text style={{ color: p.textSecondary, fontSize: 13.5 }}>
               No active trainers yet. Invite a trainer first (Invitations).
             </Text>
           )}
-          {trainers?.map((t) => {
+          {visibleTrainers?.map((t) => {
             const current = t.uid === user.trainerId;
             return (
               <Pressable key={t.uid} disabled={busy || current} onPress={() => onAssign(t.uid)}

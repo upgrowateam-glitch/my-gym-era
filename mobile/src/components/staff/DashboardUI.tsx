@@ -18,9 +18,9 @@ export const USER_HERO_IMAGE = require('../../../assets/welcome/consistency.jpg'
 
 export const ACCENTS = {
   superAdmin: '#C9A66B',
-  admin: '#38BDF8',
-  trainer: '#34D399',
-  user: '#F59E0B',
+  admin: '#C9A66B',
+  trainer: '#C9A66B',
+  user: '#C9A66B',
 } as const;
 export const GREEN = '#4ADE80';
 export const AMBER = '#FBBF24';

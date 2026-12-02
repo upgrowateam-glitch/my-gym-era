@@ -66,6 +66,7 @@ export default function SuperAdminDashboard() {
               },
               {
                 icon: 'checkmark-done-circle-outline', label: 'Users & approvals',
+                badge: d?.users.pendingSignups ? `${d.users.pendingSignups} awaiting` : undefined,
                 detail: 'Accounts & signup gate', onPress: () => usersTab('users'),
               },
               {
@@ -79,6 +80,11 @@ export default function SuperAdminDashboard() {
               },
             ]}
           />
+
+          {(d?.users.pendingSignups ?? 0) > 0 && (
+            <WarnBox action="Review" onPress={() => usersTab('users')}
+              text={`${d!.users.pendingSignups === 1 ? '1 new user signup is' : `${fmt(d!.users.pendingSignups!)} new user signups are`} waiting for admin approval.`} />
+          )}
 
           <KpiRow>
             <Kpi minWidth={140} accentColor={ACCENTS.superAdmin} icon="shield-checkmark-outline" label="Admins" value={d?.totals.admins} onPress={() => usersTab('admins')}

@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ROLE_LABELS, type TrainerSummary } from '@/lib/types';
+import { useAuth } from '@/lib/auth';
 import { fitzone as c, font } from '@/theme/colors';
 import { KEYBOARD_DISMISS_MODE } from '@/components/ui/UI';
 
@@ -20,10 +21,11 @@ export function TrainerPicker({ visible, title, subtitle, trainers, excludeId, o
   onPick: (t: TrainerSummary) => void;
   onClose: () => void;
 }) {
+  const { user: me } = useAuth();
   const [q, setQ] = useState('');
   const s = q.trim().toLowerCase();
   const list = trainers
-    .filter((t) => !t.isArchived && t.uid !== excludeId)
+    .filter((t) => !t.isArchived && t.uid !== excludeId && (me?.role === 'super_admin' || t.role !== 'super_admin'))
     .filter((t) => !s || (t.displayName || '').toLowerCase().includes(s) || t.email.toLowerCase().includes(s));
 
   return (

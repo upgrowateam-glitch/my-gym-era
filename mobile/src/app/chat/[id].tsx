@@ -10,7 +10,7 @@ import {
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder, useAudioRecorderState,
+  getRecordingPermissionsAsync, RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder, useAudioRecorderState,
 } from 'expo-audio';
 import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -27,6 +27,8 @@ import { callsApi, stashCallMedia } from '@/lib/calls';
 import { callsSupported, ensureMicPermission } from '@/lib/callPlatform';
 import { FeedbackPanel } from '@/components/chat/FeedbackPanel';
 import { VoiceMessageBubble } from '@/components/chat/VoiceMessageBubble';
+import { ImageCropSendModal, WebCameraModal } from '@/components/chat/PhotoCaptureModal';
+import type { PickedFile } from '@/lib/upload';
 import { RequireRole } from '@/components/RequireRole';
 import { Avatar, Chips, KEYBOARD_DISMISS_MODE, Notice } from '@/components/ui/UI';
 import { Loading } from '@/components/staff/DashboardUI';
@@ -92,6 +94,8 @@ function ChatScreen({ id, initialTopic, initialTab }: {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [webCamOpen, setWebCamOpen] = useState(false);
+  const [pendingPhoto, setPendingPhoto] = useState<{ file: PickedFile; source: 'camera' | 'library' } | null>(null);
   const [recording, setRecording] = useState(false);
   const [recordElapsedSec, setRecordElapsedSec] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -125,6 +129,18 @@ function ChatScreen({ id, initialTopic, initialTab }: {
   }, [resolvedClientId]);
 
   useEffect(() => () => stopTypingNow(), [stopTypingNow]);
+
+  // Recover a camera photo if Android destroyed MainActivity while the system camera was open.
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    ImagePicker.getPendingResultAsync()
+      .then((res) => {
+        if (res && 'canceled' in res && !res.canceled && res.assets?.[0]) {
+          setPendingPhoto({ file: res.assets[0], source: 'camera' });
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const handleTextChange = (next: string) => {
     setText(next);
@@ -355,39 +371,64 @@ function ChatScreen({ id, initialTopic, initialTab }: {
     return () => clearInterval(timer);
   }, [recording]);
 
+  async function launchPickerFor(source: 'library' | 'camera') {
+    setError(null);
+    try {
+      if (source === 'camera' && Platform.OS !== 'web') {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) {
+          const openSettings = await confirm(
+            'Camera needed',
+            'Allow ShamFit to use the camera to take and share photos.',
+            'Open Settings',
+            { icon: 'camera-outline' },
+          );
+          if (openSettings) void Linking.openSettings();
+          return;
+        }
+      }
+      const picked = source === 'camera'
+        ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], allowsEditing: true, quality: 0.8 })
+        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, quality: 0.8 });
+      if (picked.canceled || !picked.assets?.[0]) return;
+      setPendingPhoto({ file: picked.assets[0], source });
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : 'Could not open camera or photo picker.');
+    }
+  }
+
   async function sendImage(source: 'library' | 'camera' = 'library') {
     if (uploading || sending || recording) return;
-    if (source === 'camera' && Platform.OS !== 'web') {
-      const perm = await ImagePicker.requestCameraPermissionsAsync();
-      if (!perm.granted) {
-        const openSettings = await confirm(
-          'Camera needed',
-          'Allow ShamFit to use the camera to take and share photos.',
-          'Open Settings',
-          { icon: 'camera-outline' },
-        );
-        if (openSettings) void Linking.openSettings();
-        return;
-      }
+    if (
+      source === 'camera'
+      && Platform.OS === 'web'
+      && typeof navigator !== 'undefined'
+      && typeof navigator.mediaDevices?.getUserMedia === 'function'
+    ) {
+      setError(null);
+      setWebCamOpen(true);
+      return;
     }
-    const picked = source === 'camera'
-      ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.75 })
-      : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.75 });
-    if (picked.canceled || !picked.assets[0]) return;
+    await launchPickerFor(source);
+  }
+
+  async function confirmSendPhoto(file: PickedFile, caption: string) {
+    if (uploading || sending) return;
     stopTypingNow();
     setUploading(true);
     setError(null);
     try {
-      const imageUrl = await uploadChatImage(picked.assets[0]);
+      const imageUrl = await uploadChatImage(file);
       const r = await chatApi.send(targetUserId, {
-        text: text.trim() || undefined,
+        text: caption || text.trim() || undefined,
         imageUrl,
         topic: composeTopic,
       });
+      setPendingPhoto(null);
       setText('');
       appendSentMessage(r.message);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Could not send image.');
+      setError(e instanceof ApiError || e instanceof Error ? e.message : 'Could not send image.');
     } finally {
       setUploading(false);
     }
@@ -408,19 +449,25 @@ function ChatScreen({ id, initialTopic, initialTab }: {
     setError(null);
     setRecordElapsedSec(0);
     try {
-      const perm = await requestRecordingPermissionsAsync();
+      const existing = await getRecordingPermissionsAsync().catch(() => null);
+      const perm = existing?.granted ? existing : await requestRecordingPermissionsAsync();
       if (!perm.granted) {
         await promptMicForVoiceNote();
         return;
       }
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+      const curStatus = recorder.getStatus();
+      if (recorder.isRecording || curStatus.isRecording || curStatus.canRecord) {
+        await recorder.stop().catch(() => {});
+      }
       await recorder.prepareToRecordAsync();
       recorder.record();
       setRecording(true);
-    } catch {
+    } catch (e) {
       setRecording(false);
+      await recorder.stop().catch(() => {});
       await setAudioModeAsync({ allowsRecording: false }).catch(() => {});
-      setError('Could not start voice recording on this device.');
+      setError(e instanceof Error && e.message ? e.message : 'Could not start voice recording on this device.');
     }
   }
 
@@ -449,10 +496,10 @@ function ChatScreen({ id, initialTopic, initialTab }: {
     setError(null);
     stopTypingNow();
     try {
-      await recorder.stop();
-      const uri = recorder.uri ?? recorder.getStatus().url;
+      const stopped = (await recorder.stop()) as unknown as { url?: string | null } | undefined;
+      const uri = stopped?.url || recorder.uri || recorder.getStatus().url;
       await setAudioModeAsync({ allowsRecording: false }).catch(() => {});
-      if (!uri) throw new Error('No audio recorded');
+      if (!uri) throw new Error('No audio recorded. Please record for at least 1 second.');
       const audioUrl = await uploadChatAudio(uri);
       const r = await chatApi.send(targetUserId, {
         audioUrl,
@@ -461,7 +508,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
       });
       appendSentMessage(r.message);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Could not send voice message.');
+      setError(e instanceof ApiError || e instanceof Error ? e.message : 'Could not send voice message.');
     } finally {
       await setAudioModeAsync({ allowsRecording: false }).catch(() => {});
       setUploading(false);
@@ -896,6 +943,38 @@ function ChatScreen({ id, initialTopic, initialTab }: {
         )}
       </KeyboardAvoidingView>
       </View>
+      <WebCameraModal
+        visible={webCamOpen}
+        p={p}
+        onCapture={(file) => {
+          setWebCamOpen(false);
+          setPendingPhoto({ file, source: 'camera' });
+        }}
+        onPickFallback={() => {
+          setWebCamOpen(false);
+          void launchPickerFor('camera');
+        }}
+        onClose={() => setWebCamOpen(false)}
+      />
+      <ImageCropSendModal
+        visible={!!pendingPhoto}
+        file={pendingPhoto?.file ?? null}
+        initialText={text}
+        p={p}
+        sending={uploading}
+        error={error}
+        onRecrop={pendingPhoto ? () => {
+          const src = pendingPhoto.source;
+          setPendingPhoto(null);
+          void sendImage(src);
+        } : undefined}
+        onConfirm={(croppedFile, caption) => {
+          void confirmSendPhoto(croppedFile, caption);
+        }}
+        onCancel={() => {
+          if (!uploading) setPendingPhoto(null);
+        }}
+      />
     </SafeAreaView>
   );
 }

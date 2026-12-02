@@ -102,7 +102,9 @@ export default function AdminDashboard() {
             items={[
               ...(viewUsers ? [{
                 icon: 'people-outline' as const, label: 'Users & signups',
-                badge: d?.stats.unassignedClients ? `${d.stats.unassignedClients} unassigned` : undefined,
+                badge: d?.stats.pendingSignups
+                  ? `${d.stats.pendingSignups} awaiting`
+                  : (d?.stats.unassignedClients ? `${d.stats.unassignedClients} unassigned` : undefined),
                 detail: 'Assign trainers & approve', onPress: () => go('/admin/users'),
               }] : []),
               {
@@ -122,6 +124,11 @@ export default function AdminDashboard() {
               }] : []),
             ]}
           />
+
+          {viewUsers && (d?.stats.pendingSignups ?? 0) > 0 && (
+            <WarnBox action="Review" onPress={() => go('/admin/users')}
+              text={`${d!.stats.pendingSignups === 1 ? '1 new user signup is' : `${fmt(d!.stats.pendingSignups!)} new user signups are`} waiting for admin approval.`} />
+          )}
 
           <KpiRow>
             {viewUsers && <Kpi minWidth={150} accentColor={ACCENTS.admin} icon="people-outline" label="Users" value={d?.stats.clients} onPress={() => go('/admin/users')}

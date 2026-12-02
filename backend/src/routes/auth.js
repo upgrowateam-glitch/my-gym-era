@@ -32,7 +32,7 @@ async function sessionResponse(user) {
 }
 
 async function isSignupApprovalRequired() {
-  return Boolean(await getSetting('require_signup_approval', false));
+  return Boolean(await getSetting('require_signup_approval', true));
 }
 
 // GET /api/auth/signup-policy  → { requireApproval }
@@ -100,7 +100,7 @@ authRouter.post('/register', async (req, res) => {
 
     res.status(202).json({
       pendingApproval: true,
-      message: 'Signup request submitted. Your account will be created once an admin approves it.',
+      message: 'Waiting for approval. Your signup request has been sent to an admin. You can log in once an admin approves your account.',
       request: {
         id: request.id,
         email: request.email,

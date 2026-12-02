@@ -3,7 +3,8 @@
 // Real data only; plans, progress and messages arrive in later phases.
 
 import { useEffect, useState } from 'react';
-import { RefreshControl, ScrollView, View, type LayoutChangeEvent } from 'react-native';
+import { RefreshControl, ScrollView, Text, View, Pressable, type LayoutChangeEvent } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/lib/auth';
@@ -136,18 +137,39 @@ export default function TrainerDashboard() {
                 <Button p={p} kind="outline" label="Send a single workout" icon="paper-plane-outline" onPress={() => router.push('/send-workout')} />
                 <Button p={p} kind="outline" label="Send a nutrition plan" icon="nutrition-outline" onPress={() => router.push('/nutrition-plan')} />
               </Panel>
-              <Panel title="Progress tracking" icon="trending-up-outline">
+              <Panel title="Progress tracking" icon="trending-up-outline"
+                action={{ label: 'View details', onPress: () => router.push('/trainer-progress') }}>
                 {!prog ? <Loading /> : prog.clients.length === 0 ? (
                   <Muted>Assigned users&apos; weight, BMI, workouts and weekly adherence appear here.</Muted>
                 ) : (
                   <>
-                    <MiniRow>
-                      <Mini label="Active (7d)" value={`${prog.totals.activeClients7d}/${prog.totals.clients}`} />
-                      <Mini label="Workouts" value={`${prog.totals.completedWorkouts}/${prog.totals.totalWorkouts}`} />
-                      <Mini label="Exercises (wk)" value={prog.totals.weekExercisesPlanned ? `${Math.round((prog.totals.weekExercisesDone / prog.totals.weekExercisesPlanned) * 100)}%` : '—'} />
-                      <Mini label="Meals (wk)" value={prog.totals.weekMealsPlanned ? `${Math.round((prog.totals.weekMealsDone / prog.totals.weekMealsPlanned) * 100)}%` : '—'} />
-                      <Mini label="Walks (wk)" value={`${formatSteps(prog.totals.weekSteps ?? 0)} · ${(prog.totals.weekDistanceKm ?? 0).toFixed(1)} km`} />
-                    </MiniRow>
+                    <Pressable
+                      onPress={() => router.push('/trainer-progress')}
+                      accessibilityRole="button"
+                      accessibilityLabel="Open detailed client progress report"
+                      style={({ pressed }) => ({
+                        padding: 12,
+                        borderRadius: 14,
+                        borderWidth: 1,
+                        borderColor: p.accent + '44',
+                        backgroundColor: pressed ? p.elevated : p.bg,
+                        gap: 8,
+                      })}
+                    >
+                      <MiniRow>
+                        <Mini label="Active (7d)" value={`${prog.totals.activeClients7d}/${prog.totals.clients}`} />
+                        <Mini label="Workouts" value={`${prog.totals.completedWorkouts}/${prog.totals.totalWorkouts}`} />
+                        <Mini label="Exercises (wk)" value={prog.totals.weekExercisesPlanned ? `${Math.round((prog.totals.weekExercisesDone / prog.totals.weekExercisesPlanned) * 100)}%` : '—'} />
+                        <Mini label="Meals (wk)" value={prog.totals.weekMealsPlanned ? `${Math.round((prog.totals.weekMealsDone / prog.totals.weekMealsPlanned) * 100)}%` : '—'} />
+                        <Mini label="Walks (wk)" value={`${formatSteps(prog.totals.weekSteps ?? 0)} · ${(prog.totals.weekDistanceKm ?? 0).toFixed(1)} km`} />
+                      </MiniRow>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <Text style={{ color: p.accent, fontSize: 12.5, fontWeight: '700' }}>
+                          Tap card for full client progress breakdown
+                        </Text>
+                        <Ionicons name="chevron-forward" size={16} color={p.accent} />
+                      </View>
+                    </Pressable>
                     {prog.clients.slice(0, 5).map((c) => {
                       const exPct = c.weekExercisesPlanned ? `${Math.round((c.weekExercisesDone / c.weekExercisesPlanned) * 100)}% ex.` : 'No workouts';
                       const wt = c.currentWeightKg !== null ? `${c.currentWeightKg} kg` : 'No weigh-in';

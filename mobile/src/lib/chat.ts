@@ -78,10 +78,13 @@ export interface CoachFeedback {
 
 export async function uploadChatImage(file: PickedFile): Promise<string> {
   const form = new FormData();
-  const name = file.fileName ?? 'chat.jpg';
-  const type = file.mimeType ?? 'image/jpeg';
+  const name = file.fileName?.trim() || 'chat.jpg';
+  const type = file.mimeType && file.mimeType.includes('/') ? file.mimeType : 'image/jpeg';
   if (Platform.OS === 'web') {
     const blob = file.file ?? await (await fetch(file.uri)).blob();
+    if (!blob || blob.size === 0) {
+      throw new ApiError(400, 'Photo was empty. Please retake or pick another image.', 'empty_image');
+    }
     form.append('file', blob, name);
   } else {
     form.append('file', { uri: file.uri, name, type } as never);
@@ -94,11 +97,25 @@ export async function uploadChatAudio(uri: string, mimeType?: string): Promise<s
   const form = new FormData();
   if (Platform.OS === 'web') {
     const blob = await (await fetch(uri)).blob();
-    const ext = (blob.type || mimeType || '').includes('mp4') ? 'm4a' : (blob.type || mimeType || '').includes('ogg') ? 'ogg' : 'webm';
+    if (!blob || blob.size === 0) {
+      throw new ApiError(400, 'Voice recording was empty. Record for at least 1 second.', 'empty_audio');
+    }
+    const mt = (blob.type || mimeType || '').toLowerCase();
+    const ext = mt.includes('mp4') || mt.includes('m4a')
+      ? 'm4a'
+      : mt.includes('ogg')
+      ? 'ogg'
+      : mt.includes('wav')
+      ? 'wav'
+      : mt.includes('mpeg') || mt.includes('mp3')
+      ? 'mp3'
+      : mt.includes('aac')
+      ? 'aac'
+      : 'webm';
     form.append('file', blob, `voice.${ext}`);
   } else {
     const ext = uri.split('.').pop()?.split('?')[0]?.toLowerCase() || 'm4a';
-    const type = mimeType || (ext === 'caf' ? 'audio/x-caf' : ext === '3gp' ? 'audio/3gpp' : 'audio/mp4');
+    const type = mimeType || (ext === 'caf' ? 'audio/x-caf' : ext === '3gp' ? 'audio/3gpp' : ext === 'amr' ? 'audio/amr' : 'audio/mp4');
     form.append('file', { uri, name: `voice.${ext}`, type } as never);
   }
   const res = await api.upload<{ url: string }>('/api/uploads/chat-audio', form);

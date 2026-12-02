@@ -35,7 +35,7 @@ function sniff(b) {
   if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return { ext: 'webp', type: 'image' };
   if (ascii(4, 8) === 'ftyp') {
     const brand = ascii(8, 12);
-    if (['heic', 'heix', 'mif1', 'msf1', 'heif'].includes(brand)) return { ext: 'heic', type: 'image' };
+    if (['heic', 'heix', 'mif1', 'msf1', 'heif', 'hevc', 'avci'].includes(brand)) return { ext: 'heic', type: 'image' };
     if (brand === 'M4A ') return { ext: 'm4a', type: 'audio' };
     if (brand.startsWith('3gp')) return { ext: '3gp', type: 'audio' };
     if (brand === 'qt  ') return { ext: 'mov', type: 'video' };
@@ -44,6 +44,7 @@ function sniff(b) {
   if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return { ext: 'webm', type: 'video' };
   if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WAVE') return { ext: 'wav', type: 'audio' };
   if (ascii(0, 4) === 'OggS') return { ext: 'ogg', type: 'audio' };
+  if (ascii(0, 5) === '#!AMR') return { ext: 'amr', type: 'audio' };
   if (ascii(0, 4) === 'caff') return { ext: 'caf', type: 'audio' };
   if (ascii(0, 4) === 'fLaC') return { ext: 'flac', type: 'audio' };
   if (ascii(0, 3) === 'ID3') return { ext: 'mp3', type: 'audio' };
@@ -78,7 +79,7 @@ async function storeFile(req, tmpPath, size, folder, allowedTypes) {
 
     const detected = sniff(head);
     const isAudioContainer = allowedTypes.includes('audio') && detected
-      && (detected.type === 'audio' || detected.ext === 'webm' || detected.ext === 'mp4');
+      && (detected.type === 'audio' || detected.ext === 'webm' || detected.ext === 'mp4' || detected.ext === 'mov');
     if (!detected || (!allowedTypes.includes(detected.type) && !isAudioContainer)) {
       throw badRequest(`Unsupported file. Allowed: ${allowedTypes.join(' or ')}.`, 'unsupported_file');
     }
@@ -104,7 +105,7 @@ uploadsRouter.use(async (_req, _res, next) => {
   next();
 });
 
-uploadsRouter.post('/chat-image', receiveFile(10), async (req, res) => {
+uploadsRouter.post('/chat-image', receiveFile(25), async (req, res) => {
   res.status(201).json(await store(req, 'chat_images', ['image']));
 });
 

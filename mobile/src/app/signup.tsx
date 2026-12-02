@@ -28,7 +28,8 @@ export default function SignupScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
-  const [requireApproval, setRequireApproval] = useState(false);
+  const [requireApproval, setRequireApproval] = useState(true);
+  const [pendingRequest, setPendingRequest] = useState<{ email: string; message: string } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -60,9 +61,13 @@ export default function SignupScreen() {
     try {
       const res = await register(name.trim(), email.trim(), password);
       if (res.pendingApproval) {
+        const submittedEmail = email.trim();
         setName('');
         setPassword('');
-        setInfo(res.message || 'Signup request submitted. Your account will be created once an admin approves it.');
+        setPendingRequest({
+          email: submittedEmail,
+          message: res.message || 'Waiting for approval. Your signup request has been sent to an admin. You can log in once an admin approves your account.',
+        });
         return;
       }
       // Account created: sign in on the login page (email filled in); the fitness
@@ -98,25 +103,55 @@ export default function SignupScreen() {
 
                 {error && <Message text={error} />}
                 {info && <Message text={info} kind="info" />}
-                {!info && requireApproval && (
-                  <Message text="Admin approval is required: your account will be created once an admin approves your request." kind="info" />
+
+                {pendingRequest ? (
+                  <GlowCard>
+                    <View style={{ alignItems: 'center', gap: 10, paddingVertical: 8 }}>
+                      <View style={{
+                        width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center',
+                        backgroundColor: GOLD.main + '22', borderWidth: 1, borderColor: GOLD.main + '55',
+                      }}>
+                        <Ionicons name="hourglass-outline" size={28} color={GOLD.main} />
+                      </View>
+                      <Text style={{ color: c.text, fontFamily: font.bold, fontSize: 19, textAlign: 'center' }}>
+                        Waiting for admin approval
+                      </Text>
+                      <Text style={{ color: c.textSecondary, fontFamily: font.regular, fontSize: 14, textAlign: 'center', lineHeight: 20 }}>
+                        {pendingRequest.message}
+                      </Text>
+                      <Text style={{ color: GOLD.main, fontFamily: font.semibold, fontSize: 13, textAlign: 'center' }}>
+                        {pendingRequest.email}
+                      </Text>
+                    </View>
+                    <PrimaryButton
+                      label="Back to Log In"
+                      icon="log-in-outline"
+                      onPress={() => router.replace({ pathname: '/login', params: { email: pendingRequest.email } })}
+                    />
+                  </GlowCard>
+                ) : (
+                  <>
+                    {!info && requireApproval && (
+                      <Message text="Admin approval required: your account will be created only after an admin approves your request." kind="info" />
+                    )}
+
+                    <GlowCard>
+                      <AuthField icon="person-outline" placeholder="Full Name" autoCapitalize="words"
+                        autoComplete="name" value={name} onChangeText={setName} />
+                      <AuthField icon="mail-outline" placeholder="Email Address" keyboardType="email-address"
+                        autoComplete="email" value={email} onChangeText={setEmail} />
+                      <AuthField icon="lock-closed-outline" placeholder={`Password (min. ${MIN_PASSWORD} characters)`} secure
+                        autoComplete="new-password" value={password} onChangeText={setPassword} onSubmitEditing={submit} />
+                      <PrimaryButton label={requireApproval ? 'Sign Up & Wait for Approval' : 'Create Account'} icon="arrow-forward" onPress={submit} loading={busy} />
+                    </GlowCard>
+
+                    <OrDivider />
+                    <SocialButton label="Sign up with Apple" icon={<Ionicons name="logo-apple" size={24} color="#fff" />}
+                      onPress={() => notAvailable('Apple sign-up')} />
+                    <SocialButton label="Sign up with Google" icon={<Ionicons name="logo-google" size={20} color="#fff" />}
+                      onPress={() => notAvailable('Google sign-up')} />
+                  </>
                 )}
-
-                <GlowCard>
-                  <AuthField icon="person-outline" placeholder="Full Name" autoCapitalize="words"
-                    autoComplete="name" value={name} onChangeText={setName} />
-                  <AuthField icon="mail-outline" placeholder="Email Address" keyboardType="email-address"
-                    autoComplete="email" value={email} onChangeText={setEmail} />
-                  <AuthField icon="lock-closed-outline" placeholder={`Password (min. ${MIN_PASSWORD} characters)`} secure
-                    autoComplete="new-password" value={password} onChangeText={setPassword} onSubmitEditing={submit} />
-                  <PrimaryButton label={requireApproval ? 'Request Account' : 'Create Account'} icon="arrow-forward" onPress={submit} loading={busy} />
-                </GlowCard>
-
-                <OrDivider />
-                <SocialButton label="Sign up with Apple" icon={<Ionicons name="logo-apple" size={24} color="#fff" />}
-                  onPress={() => notAvailable('Apple sign-up')} />
-                <SocialButton label="Sign up with Google" icon={<Ionicons name="logo-google" size={20} color="#fff" />}
-                  onPress={() => notAvailable('Google sign-up')} />
 
                 <View style={styles.row}>
                   <Text style={styles.muted}>Already have an account?</Text>

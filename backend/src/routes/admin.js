@@ -36,7 +36,8 @@ adminRouter.get('/stats', async (req, res) => {
       count(*) FILTER (WHERE role = 'super_admin' AND NOT is_archived)::int AS super_admins,
       (SELECT count(*)::int FROM invitations i
         WHERE i.used_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > now()
-          AND ($2 OR i.invited_by = $1)) AS pending_invitations
+          AND ($2 OR i.invited_by = $1)) AS pending_invitations,
+      (SELECT count(*)::int FROM signup_requests WHERE status = 'pending') AS pending_signups
     FROM users`, [req.user.id, req.user.role === 'super_admin']);
   const r = rows[0];
   res.json({
@@ -48,6 +49,7 @@ adminRouter.get('/stats', async (req, res) => {
     admins: r.admins,
     superAdmins: r.super_admins,
     pendingInvitations: r.pending_invitations,
+    pendingSignups: r.pending_signups,
   });
 });
 
@@ -58,15 +60,17 @@ adminRouter.get('/trainers', async (req, res) => {
   let scope = '';
   // ?scope=all: every trainer in the gym (Admins need "View all users"), used
   // when assigning users to trainers. Otherwise an Admin sees only their own.
-  // ?assignable=true (with scope=all): also include active Super Admins and
-  // Admins with "act_as_trainer" so they can be assigned clients too.
+  // ?assignable=true (with scope=all): also include Admins with "act_as_trainer";
+  // Super Admins are only included when the requester is a Super Admin.
   const all = req.query.scope === 'all';
   const assignable = all && req.query.assignable === 'true';
   if (all && req.user.role === 'admin' && !hasPermission(req.user, 'view_users')) {
     throw forbidden('Your account does not have access to this.', 'no_permission');
   }
   const roleFilter = assignable
-    ? `(role = 'trainer' OR role = 'super_admin' OR (role = 'admin' AND 'act_as_trainer' = ANY(permissions)))`
+    ? (req.user.role === 'super_admin'
+      ? `(role = 'trainer' OR role = 'super_admin' OR (role = 'admin' AND 'act_as_trainer' = ANY(permissions)))`
+      : `(role = 'trainer' OR (role = 'admin' AND 'act_as_trainer' = ANY(permissions)))`)
     : `role = 'trainer'`;
   if (req.user.role === 'admin' && !all) {
     params.push(req.user.id);
@@ -96,12 +100,18 @@ adminRouter.post('/trainers/:id/move-users', async (req, res) => {
   const toId = req.body?.toTrainerId === null ? null : v.string(req.body?.toTrainerId, 'toTrainerId', { max: 128, allowEmpty: false });
   const { rows: from } = await query('SELECT role, permissions FROM users WHERE id = $1', [fromId]);
   if (!from[0] || !canActAsTrainer(from[0])) throw badRequest('Trainer not found.', 'invalid_trainer');
+  if (from[0].role === 'super_admin' && req.user.role !== 'super_admin') {
+    throw forbidden('Only a Super Admin can move users assigned to a Super Admin.', 'super_admin_trainer_restricted');
+  }
   let toTrainer = null;
   if (toId !== null) {
     if (toId === fromId) throw badRequest('Choose a different trainer.', 'same_trainer');
     const { rows: to } = await query('SELECT id, display_name, email, role, is_archived, permissions FROM users WHERE id = $1', [toId]);
     toTrainer = to[0];
     if (!toTrainer || toTrainer.is_archived || !canActAsTrainer(toTrainer)) throw badRequest('Choose an active trainer.', 'invalid_trainer');
+    if (toTrainer.role === 'super_admin' && req.user.role !== 'super_admin') {
+      throw forbidden('Only a Super Admin can assign a Super Admin as a trainer.', 'super_admin_trainer_restricted');
+    }
   }
   const { rows: movedRows, rowCount } = await query(
     "UPDATE users SET trainer_id = $1 WHERE trainer_id = $2 AND role = 'client' RETURNING id, display_name, email",
@@ -139,7 +149,7 @@ adminRouter.post('/trainers/:id/move-users', async (req, res) => {
 // ── App settings (Super Admin only) ─────────────────────────────────────────
 // supportWhatsapp: shown to deactivated users on the sign-in page.
 // requireSignupApproval: whether user self-signups wait for admin approval before creating an account.
-const readSignupApproval = async () => Boolean(await getSetting('require_signup_approval', false));
+const readSignupApproval = async () => Boolean(await getSetting('require_signup_approval', true));
 
 adminRouter.get('/settings', requireRole('super_admin'), async (_req, res) => {
   res.json({
@@ -400,7 +410,8 @@ adminRouter.get('/overview', requireRole('super_admin'), async (_req, res) => {
         count(*) FILTER (WHERE role = 'client' AND NOT is_archived AND profile_completed)::int  AS profiles_completed,
         count(*) FILTER (WHERE role = 'admin' AND created_at >= date_trunc('month', now()))::int   AS new_admins,
         count(*) FILTER (WHERE role = 'trainer' AND created_at >= date_trunc('month', now()))::int AS new_trainers,
-        count(*) FILTER (WHERE role = 'client' AND created_at >= date_trunc('month', now()))::int  AS new_users
+        count(*) FILTER (WHERE role = 'client' AND created_at >= date_trunc('month', now()))::int  AS new_users,
+        (SELECT count(*)::int FROM signup_requests WHERE status = 'pending') AS pending_signups
       FROM users`),
     query(`
       SELECT
@@ -448,6 +459,7 @@ adminRouter.get('/overview', requireRole('super_admin'), async (_req, res) => {
       inactive: c.inactive_users,
       unassigned: c.unassigned_users,
       profilesCompleted: c.profiles_completed,
+      pendingSignups: c.pending_signups,
       signupsByMonth: signups.rows,
       recent: recentUsers.rows.map((r) => toPublicUser(r)),
     },

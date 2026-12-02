@@ -54,6 +54,7 @@ export interface AdminStats {
   admins: number;
   superAdmins: number;
   pendingInvitations: number;
+  pendingSignups?: number;
 }
 
 /** GET /api/admin/overview — everything the Super Admin dashboard shows. */
@@ -64,6 +65,7 @@ export interface SuperOverview {
   };
   users: {
     active: number; inactive: number; unassigned: number; profilesCompleted: number;
+    pendingSignups?: number;
     /** last 6 months, oldest first; month = 'YYYY-MM' */
     signupsByMonth: { month: string; count: number }[];
     recent: User[];

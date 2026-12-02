@@ -224,6 +224,9 @@ userRouter.put('/trainer', requireRole('admin'), async (req, res) => {
     if (!trainer || trainer.is_archived || !canActAsTrainer(trainer)) {
       throw badRequest('Choose an active trainer.', 'invalid_trainer');
     }
+    if (trainer.role === 'super_admin' && req.user.role !== 'super_admin') {
+      throw forbidden('Only a Super Admin can assign a Super Admin as a trainer.', 'super_admin_trainer_restricted');
+    }
   }
   const { rows } = await query(
     `UPDATE users SET trainer_id = $1 WHERE id = $2 RETURNING ${USER_COLUMNS}, ${TRAINER_NAME_COLUMN}`,
