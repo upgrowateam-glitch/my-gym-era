@@ -1,5 +1,5 @@
 // Admin → Home: a friendly start screen — what needs attention, today at the
-// gym, the newest members and your trainers. The detailed
+// gym. (Members and trainers are in the Users tab.) The detailed
 // dashboard lives in Users → Overview. Real data only; what an Admin sees
 // follows their access switches (the server enforces the same rules).
 
@@ -11,14 +11,14 @@ import { can, useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
 import { useApi } from '@/lib/useApi';
 import { notificationsApi } from '@/lib/notifications';
-import type { AdminStats, TrainerSummary, User } from '@/lib/types';
+import type { AdminStats, User } from '@/lib/types';
 import { Button, Notice } from '@/components/ui/UI';
 import { useMasqueradeSwitch } from '@/components/staff/MasqueradeSwitch';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
 import {
-  ACCENTS, HOME_BACKGROUNDS, HomeBackground, ADMIN_HERO_IMAGE, dashboardStyles, fmt, Grid, Hero, shortDate, TWO_COLUMNS_MIN,
+  ACCENTS, HOME_BACKGROUNDS, HomeBackground, ADMIN_HERO_IMAGE, dashboardStyles, fmt, Grid, Hero, TWO_COLUMNS_MIN,
 } from '@/components/staff/DashboardUI';
-import { AttentionList, HomeSection, PeopleStrip, TodayTiles, type TodayTile } from '@/components/staff/HomeUI';
+import { AttentionList, HomeSection, TodayTiles, type TodayTile } from '@/components/staff/HomeUI';
 import { greeting } from '@/components/staff/greeting';
 import { ADMIN as p } from '@/theme/palettes';
 
@@ -32,13 +32,12 @@ export default function AdminHome() {
   const inviteTrainers = can(user, 'invite_trainers');
 
   const data = useApi(async () => {
-    const [stats, trainers, users, activity] = await Promise.all([
+    const [stats, users, activity] = await Promise.all([
       api.get<AdminStats>('/api/admin/stats'),
-      api.get<{ trainers: TrainerSummary[] }>('/api/admin/trainers').then((r) => r.trainers),
       viewUsers ? api.get<{ users: User[] }>('/api/users', { role: 'client' }).then((r) => r.users) : Promise.resolve(null),
       viewUsers ? notificationsApi.adminActivity().catch(() => null) : Promise.resolve(null),
     ]);
-    return { stats, trainers, users, activity };
+    return { stats, users, activity };
   }, `home:admin:${viewUsers}`);
   const d = data.data;
 
@@ -46,7 +45,6 @@ export default function AdminHome() {
   const twoCols = width >= TWO_COLUMNS_MIN;
   const first = user?.displayName?.split(' ')[0] || 'Admin';
   const month = new Date().toISOString().slice(0, 7);
-  const newest = d?.users ? [...d.users].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 12) : [];
   const s = d?.activity?.summary;
 
   const today: TodayTile[] = viewUsers ? [
@@ -100,23 +98,6 @@ export default function AdminHome() {
             </HomeSection>
           </Grid>
 
-          {viewUsers && (
-            <HomeSection title="Newest members" action={{ label: 'All users', onPress: () => usersTab('users') }}>
-              <PeopleStrip
-                people={newest.map((u) => ({ id: u.uid, name: u.displayName || u.email, caption: shortDate(u.createdAt) }))}
-                onPress={(id) => go(`/member/${id}`)}
-                empty={d ? 'No members yet. Users sign up in the app.' : 'Loading…'}
-              />
-            </HomeSection>
-          )}
-
-          <HomeSection title="Your trainers" action={{ label: 'All trainers', onPress: () => usersTab('trainers') }}>
-            <PeopleStrip
-              people={(d?.trainers ?? []).map((t) => ({ id: t.uid, name: t.displayName || t.email, caption: `${fmt(t.clientCount)} ${t.clientCount === 1 ? 'user' : 'users'}` }))}
-              onPress={(id) => go(`/coach/${id}`)}
-              empty={d ? (inviteTrainers ? 'No trainers yet. Invite one with "Invite trainer".' : 'No trainers yet.') : 'Loading…'}
-            />
-          </HomeSection>
         </View>
       </ScrollView>
     </SafeAreaView>
