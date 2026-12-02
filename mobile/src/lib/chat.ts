@@ -163,6 +163,12 @@ export const chatApi = {
   /** emoji null = remove my reaction. */
   react: (clientId: string, messageId: string, emoji: string | null) =>
     api.put<{ message: ChatMessage }>(`/api/chats/${clientId}/messages/${messageId}/reaction`, { emoji }).then((r) => r.message),
+  /** Clear chat: hides all messages up to now from MY view only. */
+  clear: async (clientId: string) => {
+    const res = await api.post<{ ok: true; clearedAt: string }>(`/api/chats/${clientId}/clear`, {});
+    clearChatCaches();
+    return res;
+  },
   markRead: async (clientId: string) => {
     const res = await api.post<{ chat: ChatThread }>(`/api/chats/${clientId}/read`, {});
     clearChatCaches();

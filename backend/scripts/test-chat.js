@@ -189,6 +189,19 @@ async function run() {
   await wait(200);
   check('unsent photo file is deleted from the server', (await fetch(`${base}${picPath}`)).status === 404);
 
+  // Clear chat: hides everything up to now for that person only.
+  const beforeClear = (await api('GET', '/api/chats/me/messages', { token: clientA.token })).data.messages.length;
+  const cleared = await api('POST', '/api/chats/me/clear', { token: clientA.token });
+  check('user clears the chat', cleared.status === 200 && !!cleared.data.clearedAt && beforeClear > 0, cleared.data);
+  check('the user now sees an empty chat', (await api('GET', '/api/chats/me/messages', { token: clientA.token })).data.messages.length === 0);
+  check('the admin still sees all messages',
+    (await api('GET', `/api/chats/${clientA.id}/messages`, { token: admin.token })).data.messages.length === beforeClear);
+  await wait(20);
+  await api('POST', `/api/chats/${clientA.id}/messages`, { token: admin.token, body: { text: 'After the clear' } });
+  const afterClear = (await api('GET', '/api/chats/me/messages', { token: clientA.token })).data.messages;
+  check('new messages after clearing still appear', afterClear.length === 1 && afterClear[0].text === 'After the clear', afterClear);
+  check('another user cannot clear this chat', (await api('POST', `/api/chats/${clientA.id}/clear`, { token: clientB.token })).status === 403);
+
   // ── Chat access rules ────────────────────────────────────────────────────
   console.log('Chat access rules');
   check('client B cannot read A\'s messages → 403',

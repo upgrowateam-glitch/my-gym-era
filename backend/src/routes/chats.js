@@ -11,6 +11,7 @@
 //   DELETE /api/chats/:clientId/messages/:id unsend my message (gone for both people)
 //   PATCH  /api/chats/:clientId/messages/:id { text }   edit my text message (15 min)
 //   PUT    /api/chats/:clientId/messages/:id/reaction { emoji | null }   react (👍) / remove
+//   POST   /api/chats/:clientId/clear        clear chat (hides messages up to now for ME only)
 //   POST /api/chats/:clientId/calls          start an in-app voice call (see calls.js)
 //   GET  /api/chats/:clientId/calls          call history
 //
@@ -166,8 +167,8 @@ chatRouter.get('/messages', async (req, res) => {
   );
   if (deliveredRows.length) emitDeliveryForRows(deliveredRows);
 
-  const params = [req.chatClient.id, limit];
-  let filters = '';
+  const params = [req.chatClient.id, limit, req.user.id];
+  let filters = ` AND m.sent_at > COALESCE((SELECT cleared_at FROM chat_clears WHERE client_id = $1 AND user_id = $3), '-infinity'::timestamptz)`;
   if (req.query.before !== undefined) {
     params.push(v.timestamp(req.query.before, 'before'));
     filters += ` AND m.sent_at < $${params.length}`;
@@ -332,6 +333,14 @@ chatRouter.put('/messages/:messageId/reaction', async (req, res) => {
   const message = toMessage(await loadChatMessage(req));
   emitToChat(req.chatClient.id, 'message:updated', { clientId: req.chatClient.id, message }, req.chatClient.trainer_id);
   res.json({ message });
+});
+
+chatRouter.post('/clear', async (req, res) => {
+  const { rows } = await query(
+    `INSERT INTO chat_clears (client_id, user_id) VALUES ($1, $2)
+     ON CONFLICT (client_id, user_id) DO UPDATE SET cleared_at = now() RETURNING cleared_at`,
+    [req.chatClient.id, req.user.id]);
+  res.json({ ok: true, clearedAt: rows[0].cleared_at });
 });
 
 chatRouter.post('/calls', startCall);

@@ -27,6 +27,7 @@ import { confirm } from '@/lib/confirm';
 import { FeedbackPanel } from '@/components/chat/FeedbackPanel';
 import { VoiceMessageBubble } from '@/components/chat/VoiceMessageBubble';
 import { MessageActionsSheet } from '@/components/chat/MessageActionsSheet';
+import { ChatOptionsSheet } from '@/components/chat/ChatOptionsSheet';
 import { ImageCropSendModal, WebCameraModal } from '@/components/chat/PhotoCaptureModal';
 import type { PickedFile } from '@/lib/upload';
 import { RequireRole } from '@/components/RequireRole';
@@ -96,6 +97,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
   const [actionFor, setActionFor] = useState<{ message: ChatMessage; canEdit: boolean } | null>(null);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
   const lastTap = useRef<{ id: string; at: number } | null>(null);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [webInputHeight, setWebInputHeight] = useState(36);
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -111,6 +113,18 @@ function ChatScreen({ id, initialTopic, initialTab }: {
 
   const insets = useSafeAreaInsets();
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  // Open at the newest message (bottom), like WhatsApp; keep following new
+  // messages only while the person is at the bottom (not while reading older ones).
+  const atBottom = useRef(true);
+  const toBottom = useCallback(() => { scroller.current?.scrollToEnd({ animated: false }); }, []);
+  const hasMessages = messages !== null;
+  useEffect(() => {
+    if (!hasMessages) return;
+    atBottom.current = true;
+    // Again after photos / voice notes / layout settle.
+    const timers = [0, 120, 350, 800].map((ms) => setTimeout(() => { if (atBottom.current) toBottom(); }, ms));
+    return () => timers.forEach(clearTimeout);
+  }, [hasMessages, toBottom]);
   const closedHeightRef = useRef(0);
   const curHeightRef = useRef(0);
   const kbHeightRef = useRef(0);
@@ -376,6 +390,20 @@ function ChatScreen({ id, initialTopic, initialTab }: {
       if (editing?.id === m.id) { setEditing(null); setText(''); }
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Could not unsend the message.');
+    }
+  }
+
+  async function clearChat() {
+    const ok = await confirm('Clear this chat?',
+      'All messages will be removed from your screen only. The other person will still see them.',
+      'Clear chat', { tone: 'danger', icon: 'trash-outline' });
+    if (!ok) return;
+    try {
+      await chatApi.clear(targetUserId);
+      setMessages([]);
+      setEditing(null);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Could not clear the chat.');
     }
   }
 
@@ -686,6 +714,12 @@ function ChatScreen({ id, initialTopic, initialTab }: {
                 />
               </Pressable>
             )}
+            {tab === 'chat' && (
+              <Pressable onPress={() => setOptionsOpen(true)} hitSlop={8} accessibilityRole="button" accessibilityLabel="More options"
+                style={({ pressed }) => ({ width: 34, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.75 : 1 })}>
+                <Ionicons name="ellipsis-vertical" size={20} color={p.text} />
+              </Pressable>
+            )}
           </View>
 
           {tab === 'chat' && searchOpen && (
@@ -749,7 +783,13 @@ function ChatScreen({ id, initialTopic, initialTab }: {
                 const dy = e.nativeEvent.pageY - msgTouchRef.current.y;
                 if (Math.hypot(dx, dy) < 8) Keyboard.dismiss();
               }}
-              onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: false })}>
+              scrollEventThrottle={100}
+              onScroll={(e) => {
+                const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent;
+                atBottom.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 120;
+              }}
+              onLayout={() => { if (atBottom.current) toBottom(); }}
+              onContentSizeChange={() => { if (atBottom.current) toBottom(); }}>
               {!visibleMessages && !error && <Loading />}
               {visibleMessages && visibleMessages.length === 0 && !otherTyping && (
                 <View style={{ paddingVertical: 40, alignItems: 'center', gap: 8 }}>
@@ -1026,6 +1066,7 @@ function ChatScreen({ id, initialTopic, initialTab }: {
         )}
       </KeyboardAvoidingView>
       </View>
+      <ChatOptionsSheet p={p} open={optionsOpen} onClose={() => setOptionsOpen(false)} onClearChat={() => { void clearChat(); }} />
       <MessageActionsSheet
         p={p}
         message={actionFor?.message ?? null}
