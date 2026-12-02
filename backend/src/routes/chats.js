@@ -8,6 +8,9 @@
 //   GET  /api/chats/:clientId/messages?limit=50&before=<ISO time>   newest first
 //   POST /api/chats/:clientId/messages { text, imageUrl? }
 //   POST /api/chats/:clientId/read           reset my unread count
+//   DELETE /api/chats/:clientId/messages/:id unsend my message (gone for both people)
+//   PATCH  /api/chats/:clientId/messages/:id { text }   edit my text message (15 min)
+//   PUT    /api/chats/:clientId/messages/:id/reaction { emoji | null }   react (👍) / remove
 //   POST /api/chats/:clientId/calls          start an in-app voice call (see calls.js)
 //   GET  /api/chats/:clientId/calls          call history
 //
@@ -23,6 +26,7 @@ import {
 } from '../realtime.js';
 import { sendMessagePush } from '../notifications.js';
 import { listChatCalls, startCall } from './calls.js';
+import { removeChatFileIfUnused } from '../uploadCleanup.js';
 import { canActAsTrainer, hasPermission, isStaffFor } from '../users/userModel.js';
 import * as v from '../validate.js';
 
@@ -58,7 +62,15 @@ const toMessage = (r) => ({
   isRead: r.is_read,
   status: r.is_read ? 'read' : r.delivered_at ? 'delivered' : 'sent',
   callId: r.call_id ?? null,
+  editedAt: r.edited_at ?? null,
+  reactions: r.reactions ?? [],
 });
+
+// Everyone's reactions on a message, as [{ userId, emoji }].
+const REACTIONS_SQL = `COALESCE((SELECT json_agg(json_build_object('userId', r.user_id, 'emoji', r.emoji) ORDER BY r.created_at)
+  FROM message_reactions r WHERE r.message_id = m.id), '[]'::json) AS reactions`;
+export const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+const EDIT_WINDOW_MINUTES = 15;
 
 const emptyChat = (client) => ({
   id: client.id, clientId: client.id, clientName: client.display_name, lastMessage: '',
@@ -165,7 +177,7 @@ chatRouter.get('/messages', async (req, res) => {
     filters += ` AND m.topic = $${params.length}`;
   }
   const { rows } = await query(
-    `SELECT m.*, s.display_name AS sender_name
+    `SELECT m.*, s.display_name AS sender_name, ${REACTIONS_SQL}
      FROM messages m LEFT JOIN users s ON s.id = m.sender_id
      WHERE m.client_id = $1 ${filters}
      ORDER BY m.sent_at DESC, m.id DESC LIMIT $2`, params);
@@ -245,6 +257,81 @@ chatRouter.post('/messages', async (req, res) => {
   }
 
   res.status(201).json({ message, chat });
+});
+
+// ── Message actions: unsend, edit, react ─────────────────────────────────────
+
+async function loadChatMessage(req) {
+  const { rows } = await query(
+    `SELECT m.*, s.display_name AS sender_name, ${REACTIONS_SQL}
+     FROM messages m LEFT JOIN users s ON s.id = m.sender_id
+     WHERE m.id = $1 AND m.client_id = $2`, [req.params.messageId, req.chatClient.id]);
+  if (!rows[0]) throw notFound('This message no longer exists.', 'message_not_found');
+  return rows[0];
+}
+
+/** What the chat list shows for a message. */
+const previewOf = (m) => (m ? m.text || (m.image_url ? '📷 Image' : m.audio_url ? '🎤 Voice message' : '') : '');
+
+chatRouter.delete('/messages/:messageId', async (req, res) => {
+  const m = await loadChatMessage(req);
+  if (m.sender_id !== req.user.id) throw forbidden('You can only unsend your own messages.');
+  if (m.call_id) throw badRequest('Call history cannot be removed.', 'not_unsendable');
+  const clientId = req.chatClient.id;
+  const chat = await withTransaction(async (db) => {
+    await db.query('DELETE FROM messages WHERE id = $1', [m.id]);
+    // Not read yet by the other side → take it off their unread count.
+    const col = m.sender_role === 'client' ? 'unread_admin_count' : 'unread_client_count';
+    const { rows: last } = await db.query(
+      'SELECT text, image_url, audio_url, sent_at FROM messages WHERE client_id = $1 ORDER BY sent_at DESC, id DESC LIMIT 1', [clientId]);
+    const { rows } = await db.query(
+      `UPDATE chats SET ${col} = GREATEST(0, ${col} - $2), last_message = $3, last_message_time = COALESCE($4, last_message_time)
+       WHERE client_id = $1 RETURNING *`,
+      [clientId, m.is_read ? 0 : 1, previewOf(last[0]), last[0]?.sent_at ?? null]);
+    return rows[0] ?? null;
+  });
+  // The photo / voice note file is removed from the server as well.
+  void removeChatFileIfUnused(m.image_url);
+  void removeChatFileIfUnused(m.audio_url);
+  emitToChat(clientId, 'message:deleted', { clientId, messageId: m.id }, req.chatClient.trainer_id);
+  if (chat) emitToChat(clientId, 'chat:updated', { chat: toChat(chat) }, req.chatClient.trainer_id);
+  res.json({ ok: true, chat: chat ? toChat(chat) : emptyChat(req.chatClient) });
+});
+
+chatRouter.patch('/messages/:messageId', async (req, res) => {
+  const m = await loadChatMessage(req);
+  if (m.sender_id !== req.user.id) throw forbidden('You can only edit your own messages.');
+  if (m.call_id || m.image_url || m.audio_url) throw badRequest('Only text messages can be edited.', 'not_editable');
+  if (Date.now() - new Date(m.sent_at).getTime() > EDIT_WINDOW_MINUTES * 60_000) {
+    throw badRequest(`Messages can only be edited for ${EDIT_WINDOW_MINUTES} minutes after sending.`, 'edit_window_over');
+  }
+  const text = v.string(req.body?.text, 'text', { max: 5000 }).trim();
+  if (!text) throw badRequest('The message cannot be empty. Use Unsend to remove it.', 'empty_message');
+  await query('UPDATE messages SET text = $2, edited_at = now() WHERE id = $1', [m.id, text]);
+  // Still the latest message → update the chat list preview too.
+  await query(
+    `UPDATE chats SET last_message = $2 WHERE client_id = $1
+       AND NOT EXISTS (SELECT 1 FROM messages WHERE client_id = $1 AND (sent_at, id) > (SELECT sent_at, id FROM messages WHERE id = $3))`,
+    [req.chatClient.id, text, m.id]);
+  const message = toMessage(await loadChatMessage(req));
+  emitToChat(req.chatClient.id, 'message:updated', { clientId: req.chatClient.id, message }, req.chatClient.trainer_id);
+  res.json({ message });
+});
+
+chatRouter.put('/messages/:messageId/reaction', async (req, res) => {
+  const m = await loadChatMessage(req);
+  if (m.call_id) throw badRequest('You cannot react to call history.', 'not_reactable');
+  const emoji = req.body?.emoji === null ? null : v.oneOf(req.body?.emoji ?? '👍', 'emoji', REACTION_EMOJIS);
+  if (emoji) {
+    await query(
+      `INSERT INTO message_reactions (message_id, user_id, emoji) VALUES ($1, $2, $3)
+       ON CONFLICT (message_id, user_id) DO UPDATE SET emoji = EXCLUDED.emoji, created_at = now()`, [m.id, req.user.id, emoji]);
+  } else {
+    await query('DELETE FROM message_reactions WHERE message_id = $1 AND user_id = $2', [m.id, req.user.id]);
+  }
+  const message = toMessage(await loadChatMessage(req));
+  emitToChat(req.chatClient.id, 'message:updated', { clientId: req.chatClient.id, message }, req.chatClient.trainer_id);
+  res.json({ message });
 });
 
 chatRouter.post('/calls', startCall);

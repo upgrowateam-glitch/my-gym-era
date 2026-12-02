@@ -45,6 +45,26 @@ export async function removeIfUnused(url) {
   }
 }
 
+/**
+ * Chat photo / voice note of an unsent message: deletes the file if no other
+ * message points to it. Only files under uploads/chat_images and uploads/chat_audio. Never throws.
+ */
+export async function removeChatFileIfUnused(url) {
+  try {
+    if (!url) return false;
+    const pathname = new URL(url, 'http://x').pathname;
+    const m = /^\/uploads\/((chat_images|chat_audio)\/\d{4}-\d{2}\/[A-Za-z0-9-]+\.[a-z0-9]+)$/.exec(pathname);
+    if (!m) return false;
+    const like = `%/uploads/${m[1]}`;
+    const { rows } = await query('SELECT 1 FROM messages WHERE image_url LIKE $1 OR audio_url LIKE $1 LIMIT 1', [like]);
+    if (rows.length) return false;
+    await unlink(path.join(config.uploadDir, m[1]));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Removes library uploads older than `minAgeMs` that nothing uses. Returns how many. */
 export async function sweepOrphans(minAgeMs = 24 * 60 * 60 * 1000) {
   let removed = 0;

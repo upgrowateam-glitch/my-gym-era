@@ -54,6 +54,10 @@ export interface ChatMessage {
   status?: MessageStatus;
   /** Set on the line a finished in-app call leaves in the chat. */
   callId?: string | null;
+  /** Set when the sender changed the text after sending. */
+  editedAt?: string | null;
+  /** Everyone's reactions (double-tap 👍). */
+  reactions?: MessageReaction[];
 }
 
 export function messageStatus(m: ChatMessage): MessageStatus {
@@ -127,6 +131,11 @@ const clearChatCaches = () => {
   invalidateApiCache('dashboard:');
 };
 
+export interface MessageReaction { userId: string; emoji: string }
+
+/** Text messages can be edited for this long after sending (same as the server). */
+export const EDIT_WINDOW_MS = 15 * 60_000;
+
 export const chatApi = {
   list: (scope?: 'trainer') =>
     api.get<{ chats: ChatThread[] }>('/api/chats', scope ? { scope } : undefined).then((r) => r.chats),
@@ -143,6 +152,17 @@ export const chatApi = {
     clearChatCaches();
     return res;
   },
+  /** Remove my message for both people (photo / voice file too). */
+  unsend: async (clientId: string, messageId: string) => {
+    const res = await api.delete<{ ok: true; chat: ChatThread }>(`/api/chats/${clientId}/messages/${messageId}`);
+    clearChatCaches();
+    return res;
+  },
+  edit: (clientId: string, messageId: string, text: string) =>
+    api.patch<{ message: ChatMessage }>(`/api/chats/${clientId}/messages/${messageId}`, { text }).then((r) => r.message),
+  /** emoji null = remove my reaction. */
+  react: (clientId: string, messageId: string, emoji: string | null) =>
+    api.put<{ message: ChatMessage }>(`/api/chats/${clientId}/messages/${messageId}/reaction`, { emoji }).then((r) => r.message),
   markRead: async (clientId: string) => {
     const res = await api.post<{ chat: ChatThread }>(`/api/chats/${clientId}/read`, {});
     clearChatCaches();

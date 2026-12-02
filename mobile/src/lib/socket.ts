@@ -37,6 +37,10 @@ export interface PresenceEventPayload {
 
 export interface ChatServerEvents {
   'message:new': (payload: { clientId: string; message: ChatMessage }) => void;
+  /** A message was edited or got a reaction. */
+  'message:updated': (payload: { clientId: string; message: ChatMessage }) => void;
+  /** The sender unsent a message: remove it. */
+  'message:deleted': (payload: { clientId: string; messageId: string }) => void;
   'chat:updated': (payload: { chat: ChatThread }) => void;
   'messages:delivered': (payload: MessagesDeliveredPayload) => void;
   'messages:read': (payload: MessagesReadPayload) => void;
@@ -84,6 +88,8 @@ export function connectChatSocket(token: string | null) {
   });
   const events: EventName[] = [
     'message:new',
+    'message:updated',
+    'message:deleted',
     'chat:updated',
     'messages:delivered',
     'messages:read',

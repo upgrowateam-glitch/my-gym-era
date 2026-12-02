@@ -43,11 +43,12 @@ function check(name, condition, detail) {
   }
 }
 
+// A ready-to-use User account. (Sign-up now waits for admin approval, so test
+// users are created directly instead of through POST /api/auth/register.)
 async function register(label) {
-  const r = await api('POST', '/api/auth/register', {
-    body: { email: `${TAG}-${label}@local.dev`, password: 'test123', displayName: `${TAG} ${label}` },
-  });
-  if (r.status !== 201) throw new Error(`could not create ${label}`);
+  const row = await createTestUser(TAG, 'client', { name: `${TAG} ${label}` });
+  const r = await api('POST', '/api/auth/login', { body: { email: row.email, password: TEST_PASSWORD } });
+  if (r.status !== 200) throw new Error(`could not create ${label}`);
   return { id: r.data.user.uid, token: r.data.token };
 }
 
@@ -127,6 +128,66 @@ async function run() {
   const list = await api('GET', '/api/chats', { token: admin.token });
   check('admin chat list shows the conversation',
     list.data?.chats?.some((c) => c.clientId === clientA.id && c.lastMessage === 'Welcome!' && c.clientName === `${TAG} clientA`), list.data);
+
+  // ── Message actions: react (double-tap 👍), edit, unsend ───────────────────
+  console.log('Message actions (react, edit, unsend)');
+  const welcomeId = r1.data.message.id;
+  sockA.events.length = 0; sockAdmin.events.length = 0;
+  const react = await api('PUT', `/api/chats/me/messages/${welcomeId}/reaction`, { token: clientA.token, body: { emoji: '👍' } });
+  check('client reacts 👍 to the admin\'s message',
+    react.status === 200 && react.data.message.reactions.length === 1 && react.data.message.reactions[0].emoji === '👍'
+      && react.data.message.reactions[0].userId === clientA.id, react.data);
+  await wait(200);
+  check('the admin sees the reaction live', sockAdmin.events.some((e) => e.event === 'message:updated' && e.payload.message.id === welcomeId
+    && e.payload.message.reactions.length === 1));
+  const withReaction = await api('GET', '/api/chats/me/messages', { token: clientA.token });
+  check('reactions come with the message history', withReaction.data.messages.find((m) => m.id === welcomeId)?.reactions?.[0]?.emoji === '👍');
+  const unreact = await api('PUT', `/api/chats/me/messages/${welcomeId}/reaction`, { token: clientA.token, body: { emoji: null } });
+  check('double-tap again removes the reaction', unreact.data?.message?.reactions?.length === 0, unreact.data);
+  check('unknown reaction emoji → 400', (await api('PUT', `/api/chats/me/messages/${welcomeId}/reaction`, { token: clientA.token, body: { emoji: '💩' } })).status === 400);
+  check('another user cannot react in this chat → 403',
+    (await api('PUT', `/api/chats/${clientA.id}/messages/${welcomeId}/reaction`, { token: clientB.token, body: { emoji: '👍' } })).status === 403);
+
+  const typo = await api('POST', '/api/chats/me/messages', { token: clientA.token, body: { text: 'See you tomorow' } });
+  const typoId = typo.data.message.id;
+  check('only the sender can edit (admin → 403)',
+    (await api('PATCH', `/api/chats/${clientA.id}/messages/${typoId}`, { token: admin.token, body: { text: 'hacked' } })).status === 403);
+  const edited = await api('PATCH', `/api/chats/me/messages/${typoId}`, { token: clientA.token, body: { text: 'See you tomorrow' } });
+  check('sender edits the text → "Edited"', edited.status === 200 && edited.data.message.text === 'See you tomorrow' && !!edited.data.message.editedAt, edited.data);
+  await wait(200);
+  check('the admin sees the edit live', sockAdmin.events.some((e) => e.event === 'message:updated' && e.payload.message.text === 'See you tomorrow'));
+  check('chat list preview shows the edited text',
+    (await api('GET', '/api/chats', { token: admin.token })).data?.chats?.some((c) => c.clientId === clientA.id && c.lastMessage === 'See you tomorrow'));
+  check('empty edit → 400', (await api('PATCH', `/api/chats/me/messages/${typoId}`, { token: clientA.token, body: { text: '  ' } })).status === 400);
+  await query(`UPDATE messages SET sent_at = now() - interval '20 minutes' WHERE id = $1`, [typoId]);
+  const late = await api('PATCH', `/api/chats/me/messages/${typoId}`, { token: clientA.token, body: { text: 'too late' } });
+  check('editing after 15 minutes → 400 edit_window_over', late.status === 400 && late.data?.code === 'edit_window_over', late.data);
+
+  const oops = await api('POST', '/api/chats/me/messages', { token: clientA.token, body: { text: 'Oops wrong chat' } });
+  const oopsId = oops.data.message.id;
+  const unreadBefore = (await api('GET', `/api/chats/${clientA.id}`, { token: admin.token })).data.chat.unreadAdminCount;
+  check('only the sender can unsend (admin → 403)',
+    (await api('DELETE', `/api/chats/${clientA.id}/messages/${oopsId}`, { token: admin.token })).status === 403);
+  const unsend = await api('DELETE', `/api/chats/me/messages/${oopsId}`, { token: clientA.token });
+  check('sender unsends → gone for both people', unsend.status === 200
+    && !(await api('GET', `/api/chats/${clientA.id}/messages`, { token: admin.token })).data.messages.some((m) => m.id === oopsId), unsend.data);
+  check('unsent unread message is taken off the unread count', unsend.data.chat.unreadAdminCount === unreadBefore - 1, [unreadBefore, unsend.data.chat]);
+  // ("See you tomorrow" was moved 20 minutes back above, so "Welcome!" is now the latest one.)
+  check('chat list preview falls back to the latest remaining message', unsend.data.chat.lastMessage === 'Welcome!', unsend.data.chat);
+  await wait(200);
+  check('the admin\'s screen removes it live', sockAdmin.events.some((e) => e.event === 'message:deleted' && e.payload.messageId === oopsId));
+  check('unsending again → 404', (await api('DELETE', `/api/chats/me/messages/${oopsId}`, { token: clientA.token })).status === 404);
+
+  // Unsending a photo removes the file from the server too.
+  const pic = await api('POST', '/api/uploads/chat-image', { token: clientA.token, form: fileForm(PNG, 'oops.png') });
+  const picMsg = await api('POST', '/api/chats/me/messages', { token: clientA.token, body: { imageUrl: pic.data.url } });
+  const picPath = new URL(pic.data.url).pathname;
+  check('photo is online before unsending', (await fetch(`${base}${picPath}`)).status === 200);
+  check('photos cannot be edited → 400',
+    (await api('PATCH', `/api/chats/me/messages/${picMsg.data.message.id}`, { token: clientA.token, body: { text: 'x' } })).status === 400);
+  await api('DELETE', `/api/chats/me/messages/${picMsg.data.message.id}`, { token: clientA.token });
+  await wait(200);
+  check('unsent photo file is deleted from the server', (await fetch(`${base}${picPath}`)).status === 404);
 
   // ── Chat access rules ────────────────────────────────────────────────────
   console.log('Chat access rules');

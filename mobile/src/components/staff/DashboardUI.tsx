@@ -305,7 +305,7 @@ const styles = StyleSheet.create({
   heroBadgeText: { fontSize: 11, fontWeight: '800', letterSpacing: 1.2 },
   heroText: { padding: 22, paddingTop: 14, gap: 4 },
   heroDate: { color: p.textSecondary, fontSize: 13 },
-  heroHello: { color: p.text, fontSize: 16, fontWeight: '700', marginTop: 4 },
+  heroHello: { color: p.text, fontSize: 22, fontWeight: '800', marginTop: 4, letterSpacing: -0.2 },
   heroTitle: { color: p.accent, fontSize: 28, fontWeight: '800', letterSpacing: -0.3 },
   heroSub: { color: p.textSecondary, fontSize: 14 },
   kpis: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },

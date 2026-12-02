@@ -13,18 +13,20 @@ import {
   getRecordingPermissionsAsync, RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder, useAudioRecorderState,
 } from 'expo-audio';
 import * as ImagePicker from 'expo-image-picker';
+import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ApiError } from '@/lib/api';
 import { homeRouteFor, useAuth } from '@/lib/auth';
 import {
-  CHAT_TOPICS, chatApi, enqueueOutbox, flushOutbox, loadOutbox, messageStatus, queuedToChatMessage,
+  CHAT_TOPICS, chatApi, EDIT_WINDOW_MS, enqueueOutbox, flushOutbox, loadOutbox, messageStatus, queuedToChatMessage,
   uploadChatAudio, uploadChatImage, type ChatMessage, type ChatTopic, type MessageStatus,
 } from '@/lib/chat';
 import { emitTyping, subscribeChatEvent } from '@/lib/socket';
 import { confirm } from '@/lib/confirm';
 import { FeedbackPanel } from '@/components/chat/FeedbackPanel';
 import { VoiceMessageBubble } from '@/components/chat/VoiceMessageBubble';
+import { MessageActionsSheet } from '@/components/chat/MessageActionsSheet';
 import { ImageCropSendModal, WebCameraModal } from '@/components/chat/PhotoCaptureModal';
 import type { PickedFile } from '@/lib/upload';
 import { RequireRole } from '@/components/RequireRole';
@@ -90,6 +92,10 @@ function ChatScreen({ id, initialTopic, initialTab }: {
   const [chatName, setChatName] = useState('');
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
   const [text, setText] = useState('');
+  // Long-press menu (own messages) and the message being edited.
+  const [actionFor, setActionFor] = useState<{ message: ChatMessage; canEdit: boolean } | null>(null);
+  const [editing, setEditing] = useState<ChatMessage | null>(null);
+  const lastTap = useRef<{ id: string; at: number } | null>(null);
   const [webInputHeight, setWebInputHeight] = useState(36);
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -255,6 +261,16 @@ function ChatScreen({ id, initialTopic, initialTab }: {
       }
     });
 
+    const unsubUpdated = subscribeChatEvent('message:updated', ({ clientId, message }) => {
+      if (clientId !== resolvedClientId) return;
+      setMessages((cur) => cur?.map((m) => (m.id === message.id ? { ...m, ...message } : m)) ?? null);
+    });
+    const unsubDeleted = subscribeChatEvent('message:deleted', ({ clientId, messageId }) => {
+      if (clientId !== resolvedClientId) return;
+      setMessages((cur) => cur?.filter((m) => m.id !== messageId) ?? null);
+      setEditing((e) => (e?.id === messageId ? null : e));
+    });
+
     const unsubDelivered = subscribeChatEvent('messages:delivered', ({ clientId, messageIds, deliveredAt }) => {
       if (clientId !== resolvedClientId) return;
       const ids = new Set(messageIds);
@@ -310,12 +326,63 @@ function ChatScreen({ id, initialTopic, initialTab }: {
       removeVis?.();
       unsubConn();
       unsubNew();
-      unsubDelivered();
+      unsubDelivered(); unsubUpdated(); unsubDeleted();
       unsubRead();
       unsubTyping();
       unsubPresence();
     };
   }, [targetUserId, resolvedClientId, filterTopic, isClient, tab, user?.uid]);
+
+  // Double-tap any message → 👍 (again → remove). Instant on screen, then saved.
+  async function toggleThumb(m: ChatMessage) {
+    if (!user || m.callId || messageStatus(m) === 'pending') return;
+    const mineReaction = m.reactions?.find((r) => r.userId === user.uid);
+    const next = mineReaction?.emoji === '👍' ? null : '👍';
+    const others = (m.reactions ?? []).filter((r) => r.userId !== user.uid);
+    const optimistic = next ? [...others, { userId: user.uid, emoji: next }] : others;
+    setMessages((cur) => cur?.map((x) => (x.id === m.id ? { ...x, reactions: optimistic } : x)) ?? null);
+    try {
+      const updated = await chatApi.react(targetUserId, m.id, next);
+      setMessages((cur) => cur?.map((x) => (x.id === updated.id ? { ...x, ...updated } : x)) ?? null);
+    } catch (e) {
+      setMessages((cur) => cur?.map((x) => (x.id === m.id ? { ...x, reactions: m.reactions } : x)) ?? null);
+      setError(e instanceof ApiError ? e.message : 'Could not react. Please try again.');
+    }
+  }
+
+  const onBubblePress = useCallback((m: ChatMessage) => {
+    const now = Date.now();
+    if (lastTap.current && lastTap.current.id === m.id && now - lastTap.current.at < 320) {
+      lastTap.current = null;
+      void toggleThumb(m);
+    } else {
+      lastTap.current = { id: m.id, at: now };
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, targetUserId]);
+
+  // Long-press on my message: Edit only for text messages within 15 minutes.
+  const openActions = useCallback((m: ChatMessage) => {
+    const textOnly = !!m.text && !m.imageUrl && !m.audioUrl;
+    setActionFor({ message: m, canEdit: textOnly && Date.now() - new Date(m.timestamp).getTime() < EDIT_WINDOW_MS });
+  }, []);
+
+  async function unsendMessage(m: ChatMessage) {
+    const ok = await confirm('Unsend message?', 'It will be removed for everyone in this chat.', 'Unsend', { tone: 'danger', icon: 'arrow-undo-outline' });
+    if (!ok) return;
+    try {
+      await chatApi.unsend(targetUserId, m.id);
+      setMessages((cur) => cur?.filter((x) => x.id !== m.id) ?? null);
+      if (editing?.id === m.id) { setEditing(null); setText(''); }
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Could not unsend the message.');
+    }
+  }
+
+  function startEdit(m: ChatMessage) {
+    setEditing(m);
+    setText(m.text);
+  }
 
   const appendSentMessage = useCallback((msg: ChatMessage) => {
     if (filterTopic === 'all' || filterTopic === composeTopic) {
@@ -332,6 +399,22 @@ function ChatScreen({ id, initialTopic, initialTab }: {
   async function sendText() {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
+    if (editing) {
+      setSending(true);
+      setError(null);
+      try {
+        const updated = await chatApi.edit(targetUserId, editing.id, trimmed);
+        setMessages((cur) => cur?.map((m) => (m.id === updated.id ? { ...m, ...updated } : m)) ?? null);
+        setEditing(null);
+        setText('');
+        setWebInputHeight(36);
+      } catch (e) {
+        setError(e instanceof ApiError ? e.message : 'Could not edit the message.');
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
     stopTypingNow();
     setSending(true);
     setError(null);
@@ -701,10 +784,18 @@ function ChatScreen({ id, initialTopic, initialTab }: {
                 const mine = isClient ? m.senderRole === 'client' : m.senderRole !== 'client';
                 const topicColor = TOPIC_COLORS[m.topic] ?? p.textSecondary;
                 const status = messageStatus(m);
+                const thumbs = (m.reactions ?? []).length;
+                const iReacted = !!user && (m.reactions ?? []).some((r) => r.userId === user.uid);
                 return (
-                  <View key={m.id} style={{
+                  <View key={m.id} style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '82%', marginBottom: thumbs ? 10 : 0 }}>
+                  <Pressable
+                    onPress={() => onBubblePress(m)}
+                    onLongPress={mine && status !== 'pending' ? () => openActions(m) : undefined}
+                    delayLongPress={350}
+                    accessibilityHint={mine ? 'Double-tap to like, hold for more options' : 'Double-tap to like'}
+                    style={{
                     alignSelf: mine ? 'flex-end' : 'flex-start',
-                    maxWidth: '82%',
+                    maxWidth: '100%',
                     paddingHorizontal: 12,
                     paddingTop: 8,
                     paddingBottom: 6,
@@ -742,11 +833,24 @@ function ChatScreen({ id, initialTopic, initialTab }: {
                     )}
                     {m.text ? <Text style={{ color: p.text, fontSize: 15, lineHeight: 20 }}>{m.text}</Text> : null}
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-end', marginTop: 1 }}>
+                      {m.editedAt ? <Text style={{ color: p.textSecondary, fontSize: 10.5, fontStyle: 'italic' }}>Edited</Text> : null}
                       <Text style={{ color: p.textSecondary, fontSize: 10.5 }}>
                         {new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                       </Text>
                       {mine && <MessageTicks status={status} />}
                     </View>
+                  </Pressable>
+                  {thumbs > 0 && (
+                    <Pressable onPress={() => void toggleThumb(m)} accessibilityLabel={iReacted ? 'Remove your like' : 'Like'}
+                      style={{
+                        position: 'absolute', bottom: -13, left: 10,
+                        flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 7, paddingVertical: 2,
+                        borderRadius: 999, borderWidth: 1, borderColor: iReacted ? p.accent : p.border, backgroundColor: p.elevated,
+                      }}>
+                      <Text style={{ fontSize: 13 }}>👍</Text>
+                      {thumbs > 1 && <Text style={{ color: p.text, fontSize: 11.5, fontWeight: '700' }}>{thumbs}</Text>}
+                    </Pressable>
+                  )}
                   </View>
                 );
               })}
@@ -782,6 +886,18 @@ function ChatScreen({ id, initialTopic, initialTab }: {
                       </Pressable>
                     );
                   })}
+                </View>
+              )}
+              {editing && (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 8 }}>
+                  <Ionicons name="create-outline" size={18} color={p.accent} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={{ color: p.accent, fontSize: 12.5, fontWeight: '800' }}>Editing message</Text>
+                    <Text style={{ color: p.textSecondary, fontSize: 12.5 }} numberOfLines={1}>{editing.text}</Text>
+                  </View>
+                  <Pressable onPress={() => { setEditing(null); setText(''); }} hitSlop={10} accessibilityLabel="Cancel editing">
+                    <Ionicons name="close" size={20} color={p.textSecondary} />
+                  </Pressable>
                 </View>
               )}
               {recording ? (
@@ -910,6 +1026,15 @@ function ChatScreen({ id, initialTopic, initialTab }: {
         )}
       </KeyboardAvoidingView>
       </View>
+      <MessageActionsSheet
+        p={p}
+        message={actionFor?.message ?? null}
+        canEdit={!!actionFor?.canEdit}
+        onClose={() => setActionFor(null)}
+        onEdit={startEdit}
+        onCopy={(m) => { void Clipboard.setStringAsync(m.text); }}
+        onUnsend={(m) => { void unsendMessage(m); }}
+      />
       <WebCameraModal
         visible={webCamOpen}
         p={p}
