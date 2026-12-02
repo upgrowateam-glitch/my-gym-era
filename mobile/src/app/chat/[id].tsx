@@ -931,27 +931,26 @@ function ChatScreen({ id, initialTopic, initialTab }: {
                         </Text>
                       )}
                     </Pressable>
+                    {/* WhatsApp style: the mic sits inside the box and becomes Send while typing. */}
+                    {text.trim() ? (
+                      <Pressable onPress={() => void sendText()} disabled={sending} hitSlop={6} accessibilityRole="button" accessibilityLabel="Send message"
+                        style={{
+                          width: 38, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center',
+                          backgroundColor: p.accent, marginLeft: 2, opacity: sending ? 0.6 : 1,
+                        }}>
+                        <Ionicons name="send" size={17} color={p.onAccent} />
+                      </Pressable>
+                    ) : (
+                      <Pressable onPress={() => { void startVoiceRecording(); }} disabled={uploading || sending} hitSlop={6}
+                        accessibilityRole="button" accessibilityLabel="Record voice message"
+                        style={{
+                          width: 38, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center',
+                          marginLeft: 2, opacity: uploading || sending ? 0.6 : 1,
+                        }}>
+                        <Ionicons name="mic-outline" size={22} color={p.text} />
+                      </Pressable>
+                    )}
                   </View>
-                  {text.trim() ? (
-                    <Pressable onPress={() => void sendText()} disabled={sending} accessibilityRole="button" accessibilityLabel="Send message"
-                      style={{
-                        width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center',
-                        backgroundColor: p.accent,
-                        opacity: sending ? 0.6 : 1,
-                      }}>
-                      <Ionicons name="send" size={19} color={p.onAccent} />
-                    </Pressable>
-                  ) : (
-                    <Pressable onPress={() => { void startVoiceRecording(); }} disabled={uploading || sending}
-                      accessibilityRole="button" accessibilityLabel="Record voice message"
-                      style={{
-                        width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center',
-                        backgroundColor: p.card, borderWidth: 1, borderColor: p.border,
-                        opacity: uploading || sending ? 0.6 : 1,
-                      }}>
-                      <Ionicons name="mic" size={20} color={p.accent} />
-                    </Pressable>
-                  )}
                 </View>
               )}
             </View>

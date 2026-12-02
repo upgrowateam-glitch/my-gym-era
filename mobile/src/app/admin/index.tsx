@@ -15,7 +15,7 @@ import { ALL_PERMISSIONS, PERMISSION_LABELS, type AdminStats, type TrainerSummar
 import { Button, Notice } from '@/components/ui/UI';
 import { useMasqueradeSwitch } from '@/components/staff/MasqueradeSwitch';
 import {
-  ACCENTS, ADMIN_HERO_IMAGE, Bars, dashboardStyles, fmt, Grid, Hero, HomeActionStrip, plural, Kpi, KpiRow, Locked,
+  ACCENTS, ADMIN_HERO_IMAGE, Bars, dashboardStyles, fmt, Grid, Hero, HomeActionStrip, Kpi, KpiRow, Locked,
   Loading, Mini, MiniRow, Muted, Panel, PersonRow, shortDate, SubHead, TrainerLoadRow, TWO_COLUMNS_MIN, WarnBox, AMBER,
 } from '@/components/staff/DashboardUI';
 import { ADMIN as p } from '@/theme/palettes';
@@ -88,11 +88,7 @@ export default function AdminDashboard() {
             headerRight={<NotificationBell p={p} />}
             hello={`Welcome back, ${first}`}
             title="Manage your gym"
-            subtitle={d ? [viewUsers ? plural(d.stats.clients, 'user') : null, `${plural(d.stats.myTrainers, 'trainer')} you manage`]
-              .filter(Boolean).join(' · ') : ''}
           >
-            {inviteTrainers && <Button p={p} small label="Invite trainer" icon="person-add-outline" onPress={() => go('/admin/invitations')} />}
-            {viewUsers && <Button p={p} small kind="outline" label="Manage users" icon="people-outline" onPress={() => go('/admin/users')} />}
             {canActTrainer && <Button p={p} small kind="outline" label="Act as Trainer" icon="swap-horizontal-outline" onPress={() => void switchToTrainer()} />}
           </Hero>
           {data.error && <Notice text={data.error} />}
@@ -102,24 +98,19 @@ export default function AdminDashboard() {
             items={[
               ...(viewUsers ? [{
                 icon: 'people-outline' as const, label: 'Users & signups',
-                badge: d?.stats.pendingSignups
-                  ? `${d.stats.pendingSignups} awaiting`
-                  : (d?.stats.unassignedClients ? `${d.stats.unassignedClients} unassigned` : undefined),
                 detail: 'Assign trainers & approve', onPress: () => go('/admin/users'),
               }] : []),
               {
                 icon: 'barbell-outline', label: 'My trainers',
-                badge: d?.stats.myTrainers,
                 detail: 'Coach team overview', onPress: () => go({ pathname: '/admin/users', params: { tab: 'trainers' } }),
               },
               {
                 icon: 'videocam-outline', label: 'Library',
-                detail: d ? `${fmt(d.videos)} videos · ${fmt(d.foods)} foods` : 'Workouts & nutrition',
+                detail: 'Workouts & nutrition',
                 onPress: () => go('/admin/library'),
               },
               ...(inviteTrainers ? [{
                 icon: 'mail-outline' as const, label: 'Invitations',
-                badge: d?.stats.pendingInvitations ? `${d.stats.pendingInvitations} pending` : undefined,
                 detail: 'Invite a coach', onPress: () => go('/admin/invitations'),
               }] : []),
             ]}
@@ -152,8 +143,6 @@ export default function AdminDashboard() {
               {!viewUsers ? <Locked text={NEEDS_VIEW_USERS} /> : !users ? <Loading /> : (
                 <>
                   <MiniRow>
-                    <Mini label="Active" value={fmt(active.length)} />
-                    <Mini label="Deactivated" value={fmt(users.length - active.length)} />
                     <Mini label="Profile done" value={`${profilePct}%`} />
                   </MiniRow>
                   <SubHead>New users per month</SubHead>
@@ -182,7 +171,6 @@ export default function AdminDashboard() {
                   {!can(user, 'manage_trainers') && (
                     <Muted>Activating / deactivating trainers needs access from the Super Admin.</Muted>
                   )}
-                  {inviteTrainers && <Button p={p} label="Invite a trainer" icon="person-add-outline" onPress={() => go('/admin/invitations')} />}
                 </>
               )}
             </Panel>
@@ -194,10 +182,7 @@ export default function AdminDashboard() {
               action={viewUsers ? { label: 'Assign', onPress: () => go('/admin/users') } : undefined}>
               {!viewUsers ? <Locked text={NEEDS_VIEW_USERS} /> : !users ? <Loading /> : (
                 <>
-                  {unassigned.length === 0 ? <Muted>Every active user has a trainer.</Muted> : (
-                    <WarnBox action="Assign" onPress={() => go('/admin/users')}
-                      text={`${unassigned.length === 1 ? '1 user has' : `${fmt(unassigned.length)} users have`} no trainer yet.`} />
-                  )}
+                  {unassigned.length === 0 && <Muted>Every active user has a trainer.</Muted>}
                   {unassigned.slice(0, 5).map((u) => (
                     <PersonRow key={u.uid} name={u.displayName || u.email} onPress={() => go(`/member/${u.uid}`)} detail={`Joined ${shortDate(u.createdAt)}`}
                       right={<Ionicons name="chevron-forward" size={18} color={p.textSecondary} />} />

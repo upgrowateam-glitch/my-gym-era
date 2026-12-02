@@ -19,7 +19,7 @@ import { Button, Notice } from '@/components/ui/UI';
 import { useMasqueradeSwitch } from '@/components/staff/MasqueradeSwitch';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
 import {
-  ACCENTS, AMBER, dashboardStyles, fmt, Grid, Hero, HomeActionStrip, Kpi, KpiRow, Loading, Muted, Panel, PersonRow, plural,
+  ACCENTS, AMBER, dashboardStyles, fmt, Grid, Hero, HomeActionStrip, Kpi, KpiRow, Loading, Muted, Panel, PersonRow,
   shortDate, TRAINER_HERO_IMAGE, TWO_COLUMNS_MIN, Mini, MiniRow,
 } from '@/components/staff/DashboardUI';
 import { TRAINER as p } from '@/theme/palettes';
@@ -54,7 +54,6 @@ export default function TrainerDashboard() {
   const [width, setWidth] = useState(0);
   const twoCols = width >= TWO_COLUMNS_MIN;
   const first = user?.displayName?.split(' ')[0] || 'Coach';
-  const onboarding = d?.users.filter((u) => !u.profileCompleted) ?? [];
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: p.bg }} edges={['top', 'left', 'right']}>
@@ -70,10 +69,7 @@ export default function TrainerDashboard() {
             headerRight={<NotificationBell p={p} />}
             hello={`Welcome back, ${first}`}
             title="Coach your clients"
-            subtitle={d ? `${plural(d.stats.users, 'user')} assigned to you` : ''}
           >
-            <Button p={p} small label="Weekly plan" icon="calendar-outline" onPress={() => router.push('/weekly-plan')} />
-            <Button p={p} small kind="outline" label="Send workout" icon="barbell-outline" onPress={() => router.push('/send-workout')} />
             {actingAsTrainer && (
               <Button p={p} small kind="outline" label={`Switch to ${adminLabel}`} icon="shield-checkmark-outline"
                 onPress={() => void switchToAdmin()} />
@@ -98,7 +94,6 @@ export default function TrainerDashboard() {
               },
               {
                 icon: 'chatbubbles-outline', label: 'Messages',
-                badge: d?.stats.unreadMessages ? `${d.stats.unreadMessages} unread` : undefined,
                 detail: 'Client chats & calls', onPress: () => router.push('/trainer/messages'),
               },
             ]}
@@ -124,19 +119,10 @@ export default function TrainerDashboard() {
                     right={u.unreadMessages ? `${fmt(u.unreadMessages)} new` : shortDate(u.createdAt)}
                     detail={`${u.profileCompleted ? 'Profile complete' : 'Onboarding not finished'}${u.currentStreak ? ` · 🔥 ${u.currentStreak}-day streak` : ''}`} />
                 ))}
-              {onboarding.length > 0 && (
-                <Muted>{plural(onboarding.length, 'user')} still {onboarding.length === 1 ? 'needs' : 'need'} to finish the fitness profile.</Muted>
-              )}
             </Panel>
 
             {/* Coming in later phases */}
             <View style={{ gap: 16 }}>
-              <Panel title="Workouts & nutrition" icon="barbell-outline" action={{ label: 'Library', onPress: () => router.push('/trainer/library') }}>
-                <Muted>Build a weekly plan (workouts with sets, reps and rest) and a daily diet with meal times. You will see how well each user follows it.</Muted>
-                <Button p={p} label="Create a weekly plan" icon="calendar-outline" onPress={() => router.push('/weekly-plan')} />
-                <Button p={p} kind="outline" label="Send a single workout" icon="paper-plane-outline" onPress={() => router.push('/send-workout')} />
-                <Button p={p} kind="outline" label="Send a nutrition plan" icon="nutrition-outline" onPress={() => router.push('/nutrition-plan')} />
-              </Panel>
               <Panel title="Progress tracking" icon="trending-up-outline"
                 action={{ label: 'View details', onPress: () => router.push('/trainer-progress') }}>
                 {!prog ? <Loading /> : prog.clients.length === 0 ? (
@@ -187,15 +173,11 @@ export default function TrainerDashboard() {
                   </>
                 )}
               </Panel>
-              <Panel title="Messages & feedback" icon="chatbubbles-outline"
+              <Panel title="Recent feedback" icon="star-outline"
                 action={{ label: 'Open messages', onPress: () => router.push('/trainer/messages') }}>
                 {!d ? <Loading /> : (
                   <>
-                    <Muted>
-                      {d.stats.unreadMessages
-                        ? `${plural(d.stats.unreadMessages, 'unread message')} from your assigned users.`
-                        : 'Private messaging & feedback only for your assigned users.'}
-                    </Muted>
+                    {recentFeedback.length === 0 && <Muted>No feedback yet. Recent feedback from your users appears here.</Muted>}
                     {recentFeedback.slice(0, 3).map((fb) => (
                       <PersonRow key={fb.id} name={fb.clientName || fb.authorName || 'Assigned user'}
                         onPress={() => router.push({ pathname: '/chat/[id]', params: { id: fb.clientId, tab: 'feedback' } })}
@@ -204,7 +186,6 @@ export default function TrainerDashboard() {
                     ))}
                   </>
                 )}
-                <Button p={p} label="Messages & feedback" icon="chatbubbles-outline" onPress={() => router.push('/trainer/messages')} />
               </Panel>
             </View>
           </Grid>

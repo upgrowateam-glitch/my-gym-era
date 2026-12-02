@@ -2,12 +2,12 @@
 // with a bespoke Hero banner, quick studio tiles, and 2-column desktop/tablet cards.
 
 import { useState } from 'react';
-import { Platform, Pressable, RefreshControl, ScrollView, Text, View, type LayoutChangeEvent } from 'react-native';
+import { Platform, RefreshControl, ScrollView, Text, View, type LayoutChangeEvent } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/lib/auth';
-import { Avatar, Button, Card, KEYBOARD_DISMISS_MODE, SectionTitle } from '@/components/ui/UI';
+import { Button, Card, KEYBOARD_DISMISS_MODE, SectionTitle } from '@/components/ui/UI';
 import { useApi } from '@/lib/useApi';
 import { todayKey, workouts } from '@/lib/workouts';
 import { plansApi } from '@/lib/nutrition';
@@ -68,21 +68,9 @@ export default function UserHome() {
             title="Your fitness studio"
             subtitle={user.trainerName ? `Coach: ${user.trainerName}` : 'Trainer assignment pending'}
           >
-            <Button
-              p={p}
-              small
-              label={user.profileCompleted ? "Today's check-in" : 'Finish profile'}
-              icon={user.profileCompleted ? 'today-outline' : 'clipboard-outline'}
-              onPress={() => router.push(user.profileCompleted ? '/today' : '/profile-setup')}
-            />
-            <Button
-              p={p}
-              small
-              kind="outline"
-              label={unread ? `Coach chat (${unread})` : 'Coach chat'}
-              icon="chatbubbles-outline"
-              onPress={() => router.push('/chat/me')}
-            />
+            {user.profileCompleted && (
+              <Button p={p} small label="Today's check-in" icon="today-outline" onPress={() => router.push('/today')} />
+            )}
           </Hero>
 
           <HomeActionStrip
@@ -102,7 +90,7 @@ export default function UserHome() {
               {
                 icon: 'chatbubbles-outline', label: 'My coach',
                 badge: unread ? `${unread} new` : undefined,
-                detail: user.trainerName || 'Message or call',
+                detail: 'Message or call',
                 onPress: () => router.push('/chat/me'),
               },
               {
@@ -123,29 +111,8 @@ export default function UserHome() {
                 todaySummary={walkFeed.data ? { steps: walkFeed.data.summary.todaySteps, distanceKm: walkFeed.data.summary.todayDistanceKm } : null}
                 onSaved={() => { void walkFeed.reload(); }}
               />
-              <Card p={p} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, borderColor: ACCENTS.user + '33' }}>
-                <Avatar p={p} name={user.displayName || user.email} size={50} />
-                <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                  <Text style={{ color: p.text, fontSize: 16.5, fontWeight: '800' }} numberOfLines={1}>
-                    {user.displayName || user.email}
-                  </Text>
-                  <Text style={{ color: p.textSecondary, fontSize: 13 }} numberOfLines={1}>{user.email}</Text>
-                </View>
-                <Button p={p} small kind="outline" label="Profile" onPress={() => router.push('/more')} />
-              </Card>
 
-              {user.profileCompleted ? (
-                <Card p={p} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                  <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: ACCENTS.user + '1F', alignItems: 'center', justifyContent: 'center' }}>
-                    <Ionicons name="clipboard-outline" size={21} color={ACCENTS.user} />
-                  </View>
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={{ color: p.text, fontSize: 15, fontWeight: '700' }}>Fitness profile</Text>
-                    <Text style={{ color: p.textSecondary, fontSize: 13 }}>Your goals, BMI, routine, food &amp; sleep.</Text>
-                  </View>
-                  <Button p={p} small kind="outline" label="View" onPress={() => router.push('/profile-setup')} />
-                </Card>
-              ) : (
+              {!user.profileCompleted && (
                 <Card p={p} style={{ gap: 12, borderColor: ACCENTS.user + '88' }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                     <Ionicons name="clipboard-outline" size={26} color={ACCENTS.user} />
@@ -159,7 +126,9 @@ export default function UserHome() {
                   <Button p={p} label="Continue profile" icon="arrow-forward" onPress={() => router.push('/profile-setup')} />
                 </Card>
               )}
+            </View>
 
+            <View style={{ gap: 14 }}>
               <SectionTitle p={p} right={<Button p={p} small kind="outline" label="All workouts" onPress={() => router.push({ pathname: '/wellness', params: { tab: 'workouts' } })} />}>
                 Today&apos;s workout
               </SectionTitle>
@@ -172,68 +141,6 @@ export default function UserHome() {
                 </Card>
               )}
               {todays.length === 0 && next && <WorkoutRow p={p} w={next} />}
-            </View>
-
-            <View style={{ gap: 14 }}>
-              <SectionTitle p={p}>My nutrition</SectionTitle>
-              <Card p={p} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: ACCENTS.user + '1F', alignItems: 'center', justifyContent: 'center' }}>
-                  <Ionicons name="nutrition-outline" size={22} color={diet.data?.current ? ACCENTS.user : p.textSecondary} />
-                </View>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  {diet.data?.current ? (
-                    <>
-                      <Text style={{ color: p.text, fontSize: 15, fontWeight: '700' }} numberOfLines={1}>{diet.data.current.title}</Text>
-                      <Text style={{ color: p.textSecondary, fontSize: 13 }}>
-                        {diet.data.current.totals.calories} kcal a day · protein {diet.data.current.totals.protein} g
-                      </Text>
-                    </>
-                  ) : (
-                    <Text style={{ color: p.textSecondary, fontSize: 14 }}>
-                      {diet.data === null ? 'Loading…' : 'No nutrition plan yet. Your trainer will send it here.'}
-                    </Text>
-                  )}
-                </View>
-                {diet.data?.current && <Button p={p} small kind="outline" label="View" onPress={() => router.push({ pathname: '/wellness', params: { tab: 'nutrition' } })} />}
-              </Card>
-
-              <SectionTitle p={p} right={<Button p={p} small kind="outline" label="Open" onPress={() => router.push('/report')} />}>
-                My progress
-              </SectionTitle>
-              <Card p={p} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: ACCENTS.user + '1F', alignItems: 'center', justifyContent: 'center' }}>
-                  <Ionicons name="trending-up-outline" size={22} color={ACCENTS.user} />
-                </View>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={{ color: p.text, fontSize: 15, fontWeight: '700' }}>Weight, BMI &amp; weekly report</Text>
-                  <Text style={{ color: p.textSecondary, fontSize: 13 }}>Log weigh-ins, view daily activity and add progress photos.</Text>
-                </View>
-                <Button p={p} small kind="outline" label="View" onPress={() => router.push('/report')} />
-              </Card>
-
-              <SectionTitle p={p} right={<Button p={p} small kind="outline" label="Open" onPress={() => router.push('/chat/me')} />}>
-                Messages &amp; feedback
-              </SectionTitle>
-              <Card p={p} style={{ gap: 10 }}>
-                <Pressable onPress={() => router.push('/chat/me')} accessibilityRole="button"
-                  style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, opacity: pressed ? 0.75 : 1 })}>
-                  <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: ACCENTS.user + '1F', alignItems: 'center', justifyContent: 'center' }}>
-                    <Ionicons name="chatbubbles-outline" size={21} color={ACCENTS.user} />
-                  </View>
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={{ color: p.text, fontSize: 15, fontWeight: '700' }}>Ask doubts &amp; share feedback</Text>
-                    <Text style={{ color: p.textSecondary, fontSize: 13 }}>
-                      {unread ? `${unread} unread message${unread === 1 ? '' : 's'} from your coach.` : 'Workout doubts, diet doubts & feedback history.'}
-                    </Text>
-                  </View>
-                  <Ionicons name="chevron-forward" size={18} color={p.textSecondary} />
-                </Pressable>
-                <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-                  <Button p={p} small label="Open chat" icon="chatbubbles-outline" onPress={() => router.push('/chat/me')} />
-                  <Button p={p} small kind="outline" label="Feedback history" icon="star-outline"
-                    onPress={() => router.push({ pathname: '/chat/[id]', params: { id: 'me', tab: 'feedback' } })} />
-                </View>
-              </Card>
             </View>
           </Grid>
         </View>

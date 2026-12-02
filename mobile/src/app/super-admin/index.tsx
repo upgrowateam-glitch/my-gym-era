@@ -16,7 +16,7 @@ import { useMasqueradeSwitch } from '@/components/staff/MasqueradeSwitch';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
 import { AdminActivityPanel } from '@/components/staff/AdminActivityPanel';
 import {
-  ACCENTS, Bars, dashboardStyles, fmt, Grid, GREEN, Hero, HomeActionStrip, plural, Kpi, KpiRow, LinkList, Loading,
+  ACCENTS, Bars, dashboardStyles, fmt, Grid, GREEN, Hero, HomeActionStrip, Kpi, KpiRow, Loading,
   Mini, MiniRow, Muted, Panel, PersonRow, shortDate, SubHead, SUPER_HERO_IMAGE, TrainerLoadRow, TWO_COLUMNS_MIN, WarnBox,
 } from '@/components/staff/DashboardUI';
 import { SUPER as p } from '@/theme/palettes';
@@ -48,10 +48,7 @@ export default function SuperAdminDashboard() {
             headerRight={<NotificationBell p={p} />}
             hello={`Welcome back, ${first}`}
             title="Your gym at a glance"
-            subtitle={d ? `${plural(d.totals.users, 'user')} · ${plural(d.totals.trainers, 'trainer')} · ${plural(d.totals.admins, 'admin')}` : ''}
           >
-            <Button p={p} small label="Invite Admin" icon="person-add-outline" onPress={() => go('/super-admin/invitations')} />
-            <Button p={p} small kind="outline" label="Manage users" icon="people-outline" onPress={() => usersTab('users')} />
             <Button p={p} small kind="outline" label="Act as Trainer" icon="swap-horizontal-outline" onPress={() => void switchToTrainer()} />
           </Hero>
           {overview.error && <Notice text={overview.error} />}
@@ -61,17 +58,15 @@ export default function SuperAdminDashboard() {
             items={[
               {
                 icon: 'person-add-outline', label: 'Invite staff',
-                badge: d?.invitations.pending ? `${d.invitations.pending} pending` : undefined,
                 detail: 'Admins & trainers', onPress: () => go('/super-admin/invitations'),
               },
               {
                 icon: 'checkmark-done-circle-outline', label: 'Users & approvals',
-                badge: d?.users.pendingSignups ? `${d.users.pendingSignups} awaiting` : undefined,
                 detail: 'Accounts & signup gate', onPress: () => usersTab('users'),
               },
               {
                 icon: 'film-outline', label: 'Library',
-                detail: d ? `${fmt(d.library.videos)} videos · ${fmt(d.library.foods)} foods` : 'Workouts & nutrition',
+                detail: 'Workouts & nutrition',
                 onPress: () => go('/super-admin/library'),
               },
               {
@@ -105,7 +100,6 @@ export default function SuperAdminDashboard() {
                     <Mini label="Deactivated" value={fmt(d.users.inactive)} />
                     <Mini label="Profile done"
                       value={`${d.users.active ? Math.round((d.users.profilesCompleted / d.users.active) * 100) : 0}%`} />
-                    <Mini label="No trainer" value={fmt(d.users.unassigned)} warn={d.users.unassigned > 0} />
                   </MiniRow>
                   <SubHead>New users per month</SubHead>
                   <Bars data={d.users.signupsByMonth} />
@@ -149,7 +143,6 @@ export default function SuperAdminDashboard() {
                         <Badge label={i.status} tone={i.status} />
                       </View>
                     ))}
-                  <Button p={p} label="Invite an Admin or Trainer" icon="person-add-outline" onPress={() => go('/super-admin/invitations')} />
                 </>
               )}
             </Panel>
@@ -187,15 +180,6 @@ export default function SuperAdminDashboard() {
                   <Mini label="Diet plans sent" value={fmt(d.library.nutritionPlans)} />
                 </MiniRow>
               )}
-            </Panel>
-            <Panel title="Application settings" icon="settings-outline">
-              <LinkList items={[
-                { icon: 'people-circle-outline', label: 'User management', onPress: () => go('/super-admin/users') },
-                { icon: 'mail-outline', label: 'Invitations', onPress: () => go('/super-admin/invitations') },
-                { icon: 'logo-whatsapp', label: 'Support WhatsApp', onPress: () => go('/super-admin/settings/support') },
-                { icon: 'person-outline', label: 'My profile', onPress: () => go('/super-admin/settings/profile') },
-                { icon: 'settings-outline', label: 'All settings', onPress: () => go('/super-admin/settings') },
-              ]} />
             </Panel>
             </View>
           </Grid>

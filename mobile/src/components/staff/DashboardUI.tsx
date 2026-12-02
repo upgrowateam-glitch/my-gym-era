@@ -47,7 +47,7 @@ export function Grid({ twoCols, children }: { twoCols: boolean; children: ReactN
 export function Hero({
   wide, hello, title, subtitle, image = HERO, badge, badgeIcon, accentColor = p.accent, headerRight, children,
 }: {
-  wide: boolean; hello: string; title: string; subtitle: string;
+  wide: boolean; hello: string; title: string; subtitle?: string;
   image?: ImageSource; badge?: string; badgeIcon?: IconName; accentColor?: string; headerRight?: ReactNode; children?: ReactNode;
 }) {
   const today = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -78,7 +78,7 @@ export function Hero({
         <Text style={styles.heroDate}>{today}</Text>
         <Text style={styles.heroHello}>{hello}</Text>
         <Text style={[styles.heroTitle, { color: accentColor }]}>{title}</Text>
-        <Text style={styles.heroSub}>{subtitle || ' '}</Text>
+        {subtitle ? <Text style={styles.heroSub}>{subtitle}</Text> : null}
         {children && <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap', marginTop: 8 }}>{children}</View>}
       </View>
     </View>
