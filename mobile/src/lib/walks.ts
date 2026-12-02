@@ -3,7 +3,7 @@
 import { api } from './api';
 import { invalidateApiCache } from './useApi';
 
-export type WalkSource = 'sensor_gps' | 'pedometer' | 'gps_estimated' | 'web_gps' | 'manual';
+export type WalkSource = 'sensor_gps' | 'pedometer' | 'gps_estimated' | 'web_gps' | 'manual' | 'auto';
 
 export interface WalkSession {
   id: string;
@@ -55,6 +55,7 @@ export const WALK_SOURCE_LABELS: Record<WalkSource, string> = {
   gps_estimated: 'GPS tracked',
   web_gps: 'Browser GPS',
   manual: 'Manual log',
+  auto: 'Counted automatically',
 };
 
 export function strideMetersForHeight(heightCm?: number | null): number {
@@ -105,6 +106,12 @@ export const walksApi = {
     const res = await api.post<{ session: WalkSession }>('/api/users/me/walks', body);
     clearWalkCaches();
     return res.session;
+  },
+  /** Automatic daily steps from the phone (one entry per day on the server). */
+  autoSync: async (days: { date: string; steps: number; distanceMeters: number }[]) => {
+    const res = await api.put<{ days: WalkSession[] }>('/api/users/me/walks/auto', { days });
+    clearWalkCaches();
+    return res.days;
   },
   remove: async (userId: string, walkId: string) => {
     const res = await api.delete<{ ok: true }>(`/api/users/${userId}/walks/${walkId}`);

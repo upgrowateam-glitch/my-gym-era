@@ -1,8 +1,8 @@
-// Walking tracker UI (live background step/km/time recorder + manual fallback)
+// Steps UI (automatic daily steps counted by the phone + manual log)
 // and walk records panel (shared by Clients on Home/Progress and Staff on /member/[id]).
 
-import { useEffect, useState } from 'react';
-import { Platform, Pressable, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, Platform, Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ApiError } from '@/lib/api';
 import { confirm } from '@/lib/confirm';
@@ -11,11 +11,10 @@ import { getFitnessOf } from '@/lib/fitness';
 import {
   formatSteps, formatWalkDuration, WALK_SOURCE_LABELS, walksApi, type WalkSession,
 } from '@/lib/walks';
-import {
-  cancelWalk, logManualWalk, pauseWalk, resumeWalk, startWalk, stopAndSaveWalk, useWalkTracker,
-} from '@/lib/walkTracker';
-import { Button, Card, Field, Notice, type Palette } from '@/components/ui/UI';
-import { AMBER, GREEN, Loading, Mini, MiniRow, Muted, Panel, shortDate } from '@/components/staff/DashboardUI';
+import { autoStepsInstalled, syncAutoSteps, type AutoStepsSource, type AutoStepsStatus } from '@/lib/autoSteps';
+import { getItem, setItem } from '@/lib/storage';
+import { Button, Card, Notice, type Palette } from '@/components/ui/UI';
+import { GREEN, Loading, Mini, MiniRow, Muted, Panel, shortDate } from '@/components/staff/DashboardUI';
 
 function formatWalkTime(iso: string): string {
   const dt = new Date(iso);
@@ -23,20 +22,23 @@ function formatWalkTime(iso: string): string {
   return dt.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 }
 
+/**
+ * Steps card (Home + Progress): just today's steps & km, counted AUTOMATICALLY
+ * by the phone like a health app — no Start / Stop, no manual entry.
+ */
 export function WalkTrackerCard({
   p,
   heightCm,
   todaySummary,
   onSaved,
-  compact = false,
 }: {
   p: Palette;
   heightCm?: number | null;
   todaySummary?: { steps: number; distanceKm: number } | null;
-  onSaved?: (session: WalkSession) => void;
+  /** Called after new automatic steps were saved. */
+  onSaved?: (session?: WalkSession) => void;
   compact?: boolean;
 }) {
-  const tracker = useWalkTracker();
   const [fetchedHeightCm, setFetchedHeightCm] = useState<number | null>(null);
   const resolvedHeightCm = heightCm !== undefined ? (heightCm ?? null) : fetchedHeightCm;
 
@@ -54,303 +56,79 @@ export function WalkTrackerCard({
     };
   }, [heightCm]);
 
-  const [manualOpen, setManualOpen] = useState(false);
-  const [manualSteps, setManualSteps] = useState('');
-  const [manualKm, setManualKm] = useState('');
-  const [manualMinutes, setManualMinutes] = useState('');
-  const [walkNote, setWalkNote] = useState('');
-  const [manualBusy, setManualBusy] = useState(false);
-  const [feedback, setFeedback] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
+  // ── Automatic steps ─────────────────────────────────────────────────────
+  const [autoStatus, setAutoStatus] = useState<AutoStepsStatus | 'checking'>('checking');
+  const [autoSource, setAutoSource] = useState<AutoStepsSource | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const savedRef = useRef(onSaved);
+  useEffect(() => { savedRef.current = onSaved; }, [onSaved]);
+  const heightRef = useRef(resolvedHeightCm);
+  useEffect(() => { heightRef.current = resolvedHeightCm; }, [resolvedHeightCm]);
 
-  const isRunning = tracker.status === 'recording' || tracker.status === 'paused' || tracker.status === 'saving';
-  const isBusy = tracker.status === 'starting' || tracker.status === 'saving' || manualBusy;
-
-  async function onStart() {
-    setFeedback(null);
-    setManualOpen(false);
-    await startWalk({ heightCm: resolvedHeightCm });
-  }
-
-  async function onStopAndSave() {
-    setFeedback(null);
-    const saved = await stopAndSaveWalk(walkNote);
-    if (saved) {
-      setWalkNote('');
-      setFeedback({
-        kind: 'info',
-        text: `Walk saved: ${formatSteps(saved.steps)} steps · ${saved.distanceKm.toFixed(2)} km (${formatWalkDuration(saved.durationSeconds)}).`,
-      });
-      onSaved?.(saved);
-    }
-  }
-
-  async function onDiscard() {
-    if (!(await confirm('Discard current walk?', 'This active walk will not be saved.', 'Discard'))) return;
-    setWalkNote('');
-    setFeedback(null);
-    await cancelWalk();
-  }
-
-  async function onSaveManual() {
-    setFeedback(null);
-    const stepsNum = Number(manualSteps.trim() || '0');
-    const kmNum = Number(manualKm.trim().replace(',', '.') || '0');
-    const minNum = Number(manualMinutes.trim().replace(',', '.') || '0');
-    if ((!Number.isFinite(stepsNum) || stepsNum <= 0) && (!Number.isFinite(kmNum) || kmNum <= 0)) {
-      setFeedback({ kind: 'error', text: 'Enter steps or distance in km.' });
-      return;
-    }
-    if (!Number.isFinite(minNum) || minNum < 0 || minNum > 1440) {
-      setFeedback({ kind: 'error', text: 'Duration must be between 0 and 1440 minutes.' });
-      return;
-    }
-    setManualBusy(true);
+  const sync = useCallback(async (ask: boolean) => {
+    setSyncing(true);
     try {
-      const saved = await logManualWalk({
-        steps: Math.round(stepsNum || 0),
-        distanceKm: kmNum || 0,
-        durationMinutes: minNum || 0,
-        note: walkNote,
-        heightCm: resolvedHeightCm,
-      });
-      setManualSteps('');
-      setManualKm('');
-      setManualMinutes('');
-      setWalkNote('');
-      setManualOpen(false);
-      setFeedback({
-        kind: 'info',
-        text: `Walk logged: ${formatSteps(saved.steps)} steps · ${saved.distanceKm.toFixed(2)} km.`,
-      });
-      onSaved?.(saved);
-    } catch (e) {
-      setFeedback({ kind: 'error', text: e instanceof ApiError ? e.message : 'Could not save walk.' });
+      const r = await syncAutoSteps(ask, heightRef.current);
+      setAutoStatus(r.status);
+      setAutoSource(r.source);
+      if (r.status === 'ok') savedRef.current?.();
+    } catch {
+      // No connection right now: try again next time the app opens.
     } finally {
-      setManualBusy(false);
+      setSyncing(false);
     }
-  }
+  }, []);
 
-  const badgeLabel = tracker.status === 'recording'
-    ? (tracker.backgroundActive ? 'Background active' : 'Recording')
-    : tracker.status === 'paused'
-      ? 'Paused'
-      : tracker.status === 'starting'
-        ? 'Starting…'
-        : tracker.status === 'saving'
-          ? 'Saving…'
-          : Platform.OS === 'web'
-            ? 'Browser GPS'
-            : 'Background ready';
+  useEffect(() => {
+    // First time: ask for permission straight away (once); later just read quietly.
+    void (async () => {
+      const asked = await getItem(ASKED_KEY).catch(() => null);
+      if (!asked) await setItem(ASKED_KEY, '1').catch(() => {});
+      await sync(!asked);
+    })();
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') void sync(false); });
+    return () => sub.remove();
+  }, [sync]);
 
-  const badgeColor = tracker.status === 'recording'
-    ? GREEN
-    : tracker.status === 'paused'
-      ? AMBER
-      : p.accent;
+  const statusText = autoStatus === 'ok'
+    ? (autoSource === 'health_connect' ? 'Counted automatically (Health Connect)' : 'Counted automatically by your phone')
+    : autoStatus === 'needs_permission'
+      ? 'Allow step counting to see your steps automatically'
+      : autoStatus === 'checking'
+        ? 'Checking your steps…'
+        : Platform.OS === 'web'
+          ? 'Automatic steps work in the ShamFit app on your phone'
+          : !autoStepsInstalled()
+            ? 'Install the latest ShamFit app to count steps automatically'
+            : 'This phone cannot count steps automatically';
+  const accent = autoStatus === 'ok' ? GREEN : p.accent;
 
   return (
-    <Card
-      p={p}
-      style={{
-        gap: 12,
-        borderColor: isRunning ? badgeColor + '77' : p.accent + '44',
-        backgroundColor: p.card,
-      }}
-    >
+    <Card p={p} style={{ gap: 12, borderColor: accent + '55', backgroundColor: p.card }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        <View
-          style={{
-            width: 38,
-            height: 38,
-            borderRadius: 12,
-            backgroundColor: badgeColor + '20',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <Ionicons name="walk-outline" size={20} color={badgeColor} />
+        <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: accent + '20', alignItems: 'center', justifyContent: 'center' }}>
+          <Ionicons name="footsteps-outline" size={20} color={accent} />
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={{ color: p.text, fontSize: 15.5, fontWeight: '800' }}>Walking detector</Text>
-          <Text style={{ color: p.textSecondary, fontSize: 12 }} numberOfLines={2}>
-            {isRunning
-              ? `${WALK_SOURCE_LABELS[tracker.source]}${tracker.locationMode === 'background' ? ' · locked-screen ready' : ''}`
-              : Platform.OS === 'web'
-                ? 'Tracks outdoor GPS km or log treadmill/indoor walks'
-                : 'Turn on to record steps, km & time even with screen locked'}
-          </Text>
+          <Text style={{ color: p.text, fontSize: 15.5, fontWeight: '800' }}>Steps today</Text>
+          <Text style={{ color: p.textSecondary, fontSize: 12 }} numberOfLines={2}>{statusText}</Text>
         </View>
-        <View
-          style={{
-            paddingHorizontal: 10,
-            paddingVertical: 4,
-            borderRadius: 999,
-            backgroundColor: badgeColor + '22',
-            borderWidth: 1,
-            borderColor: badgeColor + '55',
-          }}
-        >
-          <Text style={{ color: badgeColor, fontSize: 11.5, fontWeight: '800' }}>{badgeLabel}</Text>
-        </View>
+        {syncing && <Text style={{ color: p.textSecondary, fontSize: 11.5 }}>Updating…</Text>}
       </View>
 
-      {feedback && <Notice kind={feedback.kind} text={feedback.text} />}
-      {tracker.error && <Notice text={tracker.error} />}
-      {isRunning && tracker.notice && <Notice kind="info" text={tracker.notice} />}
+      <MiniRow>
+        <Mini label="Steps" value={formatSteps(todaySummary?.steps ?? 0)} />
+        <Mini label="Distance" value={`${(todaySummary?.distanceKm ?? 0).toFixed(2)} km`} />
+      </MiniRow>
 
-      {/* Live readout while walking, or Today's summary when idle */}
-      {(isRunning || todaySummary) && (
-        <MiniRow>
-          <Mini
-            label={isRunning ? 'Live steps' : 'Today steps'}
-            value={formatSteps(isRunning ? tracker.steps : (todaySummary?.steps ?? 0))}
-          />
-          <Mini
-            label={isRunning ? 'Distance' : 'Today km'}
-            value={`${(isRunning ? tracker.distanceKm : (todaySummary?.distanceKm ?? 0)).toFixed(2)} km`}
-          />
-          {isRunning && (
-            <Mini label="Time" value={formatWalkDuration(tracker.elapsedSeconds)} />
-          )}
-        </MiniRow>
-      )}
-
-      {isRunning ? (
-        <View style={{ gap: 10 }}>
-          {!compact && (
-            <Field
-              p={p}
-              label="Walk note (optional)"
-              icon="text-outline"
-              maxLength={200}
-              value={walkNote}
-              onChangeText={setWalkNote}
-              placeholder="e.g. Evening outdoor brisk walk"
-            />
-          )}
-          <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-            <View style={{ flex: 1, minWidth: 130 }}>
-              <Button
-                p={p}
-                label="Stop & Save"
-                icon="checkmark-circle-outline"
-                loading={tracker.status === 'saving'}
-                disabled={isBusy}
-                onPress={() => void onStopAndSave()}
-              />
-            </View>
-            <Button
-              p={p}
-              kind="outline"
-              label={tracker.status === 'paused' ? 'Resume' : 'Pause'}
-              icon={tracker.status === 'paused' ? 'play-outline' : 'pause-outline'}
-              disabled={isBusy}
-              onPress={() => void (tracker.status === 'paused' ? resumeWalk() : pauseWalk())}
-            />
-            <Button
-              p={p}
-              kind="danger"
-              label="Discard"
-              icon="close-outline"
-              disabled={isBusy}
-              onPress={() => void onDiscard()}
-            />
-          </View>
-        </View>
-      ) : (
-        <View style={{ gap: 10 }}>
-          <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-            <View style={{ flex: 1, minWidth: 140 }}>
-              <Button
-                p={p}
-                label={Platform.OS === 'web' ? 'Start GPS walk' : 'Start walk'}
-                icon="play-outline"
-                loading={tracker.status === 'starting'}
-                disabled={isBusy}
-                onPress={() => void onStart()}
-              />
-            </View>
-            <Button
-              p={p}
-              kind="outline"
-              label={manualOpen ? 'Hide manual' : 'Log manually'}
-              icon="create-outline"
-              disabled={isBusy}
-              onPress={() => setManualOpen((v) => !v)}
-            />
-          </View>
-
-          {manualOpen && (
-            <View
-              style={{
-                gap: 10,
-                padding: 12,
-                borderRadius: 14,
-                borderWidth: 1,
-                borderColor: p.border,
-                backgroundColor: p.elevated,
-              }}
-            >
-              <Text style={{ color: p.text, fontWeight: '700', fontSize: 13.5 }}>
-                Manual walk entry (treadmill, watch, or indoor walk)
-              </Text>
-              <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-                <View style={{ flex: 1, minWidth: 95 }}>
-                  <Field
-                    p={p}
-                    label="Steps"
-                    keyboardType="number-pad"
-                    maxLength={6}
-                    value={manualSteps}
-                    onChangeText={(t) => setManualSteps(t.replace(/\D/g, ''))}
-                    placeholder="5000"
-                  />
-                </View>
-                <View style={{ flex: 1, minWidth: 95 }}>
-                  <Field
-                    p={p}
-                    label="Distance (km)"
-                    keyboardType="decimal-pad"
-                    maxLength={6}
-                    value={manualKm}
-                    onChangeText={setManualKm}
-                    placeholder="3.5"
-                  />
-                </View>
-                <View style={{ flex: 1, minWidth: 95 }}>
-                  <Field
-                    p={p}
-                    label="Minutes"
-                    keyboardType="number-pad"
-                    maxLength={4}
-                    value={manualMinutes}
-                    onChangeText={(t) => setManualMinutes(t.replace(/\D/g, ''))}
-                    placeholder="40"
-                  />
-                </View>
-              </View>
-              <Field
-                p={p}
-                label="Note (optional)"
-                maxLength={200}
-                value={walkNote}
-                onChangeText={setWalkNote}
-                placeholder="e.g. Morning park walk"
-              />
-              <Button
-                p={p}
-                label="Save walk record"
-                icon="checkmark"
-                loading={manualBusy}
-                onPress={() => void onSaveManual()}
-              />
-            </View>
-          )}
-        </View>
+      {autoStatus === 'needs_permission' && (
+        <Button p={p} label="Allow step counting" icon="footsteps-outline" loading={syncing} onPress={() => void sync(true)} />
       )}
     </Card>
   );
 }
+
+const ASKED_KEY = 'shamfit.auto_steps_asked.v1';
 
 export function WalkRecordsPanel({
   p,

@@ -2,6 +2,7 @@
 // Mounted under /api/users/:userId (after userAccess):
 //   GET    /api/users/:userId/walks?days=30&limit=50   walk summary, daily totals & sessions
 //   POST   /api/users/:userId/walks                    save a recorded walk session (self only)
+//   PUT    /api/users/:userId/walks/auto              automatic daily steps from the phone (self only)
 //   DELETE /api/users/:userId/walks/:walkId            delete a walk session (self or admin)
 
 import { Router } from 'express';
@@ -11,6 +12,7 @@ import { selfOrAdmin } from '../middleware/access.js';
 import * as v from '../validate.js';
 
 export const WALK_SOURCES = ['sensor_gps', 'pedometer', 'gps_estimated', 'web_gps', 'manual'];
+// 'auto' (automatic daily steps) is only written through PUT /walks/auto.
 
 const round2 = (n) => Math.round(n * 100) / 100;
 const isoDate = (d = new Date()) => (typeof d === 'string' ? d.slice(0, 10) : new Date(d).toISOString().slice(0, 10));
@@ -192,6 +194,41 @@ walksRouter.post('/walks', async (req, res) => {
   );
 
   res.status(201).json({ session: toWalkSession(rows[0]) });
+});
+
+// Automatic daily steps from the phone (no Start/Stop): one "auto" entry per
+// day, updated every time the app syncs. Body: { days: [{ date, steps, distanceMeters? }] }
+// (last 14 days). A day never goes down (e.g. a second phone reporting less).
+walksRouter.put('/walks/auto', async (req, res) => {
+  requireClientTarget(req);
+  if (req.accessAs !== 'self') throw forbidden('Only the user\'s own phone can report their steps.');
+  const b = v.jsonObject(req.body, 'body');
+  if (!Array.isArray(b.days) || b.days.length === 0 || b.days.length > 14) {
+    throw badRequest('days must be a list of 1–14 days.', 'invalid_body');
+  }
+  const today = isoDate();
+  const saved = [];
+  for (const d of b.days) {
+    const day = v.jsonObject(d, 'day');
+    const date = v.dateKey(day.date, 'date');
+    // Phones may be a few hours ahead of the server's date (time zones).
+    if (date > addDays(today, 1) || date < addDays(today, -14)) continue;
+    const steps = v.number(day.steps, 'steps', { min: 0, max: 200000, integer: true });
+    const distanceMeters = day.distanceMeters === undefined || day.distanceMeters === null
+      ? 0 : v.number(day.distanceMeters, 'distanceMeters', { min: 0, max: 300000, integer: true });
+    if (steps === 0 && distanceMeters === 0) continue;
+    const { rows } = await query(
+      `INSERT INTO walk_sessions (user_id, walk_date, started_at, ended_at, duration_seconds, steps, distance_meters, source, note)
+       VALUES ($1, $2, $2::date, now(), 0, $3, $4, 'auto', 'Counted automatically by the phone')
+       ON CONFLICT (user_id, walk_date) WHERE source = 'auto' DO UPDATE SET
+         steps = GREATEST(walk_sessions.steps, EXCLUDED.steps),
+         distance_meters = GREATEST(walk_sessions.distance_meters, EXCLUDED.distance_meters),
+         ended_at = now()
+       RETURNING id, walk_date, started_at, ended_at, duration_seconds, steps, distance_meters, source, note, created_at`,
+      [req.targetUser.id, date, steps, distanceMeters]);
+    saved.push(toWalkSession(rows[0]));
+  }
+  res.json({ days: saved });
 });
 
 walksRouter.delete('/walks/:walkId', selfOrAdmin, async (req, res) => {
