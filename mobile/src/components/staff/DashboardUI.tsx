@@ -9,6 +9,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { Avatar, type IconName } from '@/components/ui/UI';
 import { MiniCalendar } from './MiniCalendar';
+import { LiveClock } from './LiveClock';
 import { SUPER as p } from '@/theme/palettes';
 
 const HERO = require('../../../assets/auth/signin-bg.jpg');
@@ -105,7 +106,12 @@ export function Hero({
       </View>
       <View style={[styles.heroText, wide && { maxWidth: '58%' }]}>
         {calendar
-          ? <View style={{ marginTop: 10, marginBottom: 10 }}><MiniCalendar accent={accentColor} text={p.text} muted={p.textSecondary} /></View>
+          ? (
+            <View style={{ marginTop: 10, marginBottom: 10, flexDirection: 'row', alignItems: 'center', gap: 18 }}>
+              <MiniCalendar accent={accentColor} text={p.text} muted={p.textSecondary} />
+              <View style={{ flex: 1, minWidth: 0, alignItems: 'center' }}><LiveClock accent={accentColor} text={p.text} /></View>
+            </View>
+          )
           : <Text style={styles.heroDate}>{today}</Text>}
         <Text style={styles.heroHello}>{hello}</Text>
         <Text style={[styles.heroTitle, { color: accentColor }]}>{title}</Text>
