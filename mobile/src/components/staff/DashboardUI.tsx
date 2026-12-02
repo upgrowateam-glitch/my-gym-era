@@ -105,7 +105,7 @@ export function Hero({
       </View>
       <View style={[styles.heroText, wide && { maxWidth: '58%' }]}>
         {calendar
-          ? <View style={{ marginBottom: 8 }}><MiniCalendar accent={accentColor} text={p.text} muted={p.textSecondary} /></View>
+          ? <View style={{ marginTop: 10, marginBottom: 10 }}><MiniCalendar accent={accentColor} text={p.text} muted={p.textSecondary} /></View>
           : <Text style={styles.heroDate}>{today}</Text>}
         <Text style={styles.heroHello}>{hello}</Text>
         <Text style={[styles.heroTitle, { color: accentColor }]}>{title}</Text>
