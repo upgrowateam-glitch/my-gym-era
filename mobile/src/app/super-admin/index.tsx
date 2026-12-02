@@ -14,7 +14,7 @@ import { Button, Notice } from '@/components/ui/UI';
 import { useMasqueradeSwitch } from '@/components/staff/MasqueradeSwitch';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
 import {
-  ACCENTS, dashboardStyles, fmt, Grid, Hero, HomeActionStrip, shortDate, SUPER_HERO_IMAGE, TWO_COLUMNS_MIN,
+  ACCENTS, HOME_BACKGROUNDS, HomeBackground, dashboardStyles, fmt, Grid, Hero, HomeActionStrip, shortDate, SUPER_HERO_IMAGE, TWO_COLUMNS_MIN,
 } from '@/components/staff/DashboardUI';
 import { AttentionList, HomeSection, PeopleStrip, TodayTiles } from '@/components/staff/HomeUI';
 import { greeting } from '@/components/staff/greeting';
@@ -35,6 +35,7 @@ export default function SuperAdminHome() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: p.bg }} edges={['top', 'left', 'right']}>
+      <HomeBackground image={HOME_BACKGROUNDS.superAdmin} />
       <ScrollView contentContainerStyle={dashboardStyles.page}
         refreshControl={<RefreshControl refreshing={overview.loading && !!d} onRefresh={overview.reload} tintColor={p.accent} />}>
         <View onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)} style={{ gap: 22 }}>

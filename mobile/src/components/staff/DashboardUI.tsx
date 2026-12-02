@@ -11,6 +11,32 @@ import { Avatar, type IconName } from '@/components/ui/UI';
 import { SUPER as p } from '@/theme/palettes';
 
 const HERO = require('../../../assets/auth/signin-bg.jpg');
+
+/** Full-screen gym photos behind each Home screen (text-free crops, different from the banner photo). */
+export const HOME_BACKGROUNDS = {
+  superAdmin: require('../../../assets/home-bg/gym.jpg'),
+  admin: require('../../../assets/home-bg/rack.jpg'),
+  trainer: require('../../../assets/home-bg/barbell.jpg'),
+  user: require('../../../assets/home-bg/strength.jpg'),
+};
+
+/**
+ * Gym photo filling the whole screen behind a Home screen. It stays still while
+ * the page scrolls and is darkened so the cards on top stay easy to read.
+ * Put it as the first child of the screen's SafeAreaView.
+ */
+export function HomeBackground({ image }: { image: ImageSource }) {
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <Image source={image} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} cachePolicy="memory-disk" />
+      <LinearGradient
+        colors={['rgba(10,11,13,0.50)', 'rgba(10,11,13,0.72)', 'rgba(10,11,13,0.90)']}
+        locations={[0, 0.45, 1]}
+        style={StyleSheet.absoluteFill}
+      />
+    </View>
+  );
+}
 export const SUPER_HERO_IMAGE = HERO;
 export const ADMIN_HERO_IMAGE = require('../../../assets/auth/signup-bg.jpg');
 export const TRAINER_HERO_IMAGE = require('../../../assets/welcome/strength.jpg');

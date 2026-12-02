@@ -17,7 +17,7 @@ import { WorkoutRow } from '@/components/library/WorkoutList';
 import { WalkTrackerCard } from '@/components/walks/WalkPanels';
 import { ClientHeaderActions } from '@/components/notifications/NotificationBell';
 import {
-  ACCENTS, dashboardStyles, Grid, Hero, HomeActionStrip, TWO_COLUMNS_MIN, USER_HERO_IMAGE,
+  ACCENTS, HOME_BACKGROUNDS, HomeBackground, dashboardStyles, Grid, Hero, HomeActionStrip, TWO_COLUMNS_MIN, USER_HERO_IMAGE,
 } from '@/components/staff/DashboardUI';
 import { USER as p } from '@/theme/palettes';
 
@@ -48,6 +48,7 @@ export default function UserHome() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: p.bg }} edges={['top', 'left', 'right']}>
+      <HomeBackground image={HOME_BACKGROUNDS.user} />
       <ScrollView
         contentContainerStyle={dashboardStyles.page}
         keyboardShouldPersistTaps="handled"
