@@ -174,10 +174,13 @@ export function ProgressView({ p, userId, isSelf = false, canEditPhotos = isSelf
           value={`${d.dailyActivity.streakDays} ${d.dailyActivity.streakDays === 1 ? 'day' : 'days'}`}
           note={`${d.dailyActivity.activeDays}/${d.dailyActivity.days.length} days active`}
           noteColor={d.dailyActivity.streakDays > 0 ? GREEN : p.textSecondary} />
-        <StatTile p={p} icon="walk-outline" label="Walking (wk)"
-          value={d.walking ? `${formatSteps(d.walking.weekSteps)} steps` : '0 steps'}
-          note={d.walking ? `${d.walking.weekDistanceKm.toFixed(2)} km · ${formatSteps(d.walking.todaySteps)} today` : 'No walks logged'}
-          noteColor={d.walking && d.walking.todaySteps > 0 ? GREEN : p.textSecondary} />
+        <Pressable onPress={() => router.push({ pathname: '/steps', params: isSelf ? {} : { userId } })} accessibilityRole="button"
+          accessibilityLabel="Walking, open steps details" style={({ pressed }) => ({ flexGrow: 1, flexShrink: 1, flexBasis: 150, minWidth: 0, opacity: pressed ? 0.85 : 1 })}>
+          <StatTile p={p} icon="walk-outline" label="Walking (wk) ›"
+            value={d.walking ? `${formatSteps(d.walking.weekSteps)} steps` : '0 steps'}
+            note={d.walking ? `${d.walking.weekDistanceKm.toFixed(2)} km · ${formatSteps(d.walking.todaySteps)} today` : 'No walks logged'}
+            noteColor={d.walking && d.walking.todaySteps > 0 ? GREEN : p.textSecondary} />
+        </Pressable>
       </View>
 
       {/* Live Walking Detector (User only) */}

@@ -1,11 +1,13 @@
 // A cute doodle desk calendar for the Home banner (in ShamFit gold): a cream
-// page with chunky gold rings and a little heart, two coloured pages stacked
+// page with chunky gold rings and a little dumbbell. Swipe left / right (or tap
+// ‹ ›) for the next / previous month; tap the month name to come back to today.
+// Two coloured pages are stacked behind it, two coloured pages stacked
 // behind it, and the pages flutter gently as if in a small breeze.
 // Shows the dates of this month; today has a gold circle. It moves to the
 // next date by itself at midnight.
 
 import { useEffect, useState } from 'react';
-import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { font } from '@/theme/colors';
 
@@ -45,9 +47,32 @@ export function MiniCalendar(_props: { accent?: string; text?: string; muted?: s
   const middle = useFlutter(2.6, 1700, 250);
   const back = useFlutter(3.4, 2000, 500);
 
-  const year = now.getFullYear();
-  const month = now.getMonth();
-  const today = now.getDate();
+  // Which month is shown: 0 = this month, 1 = next, -1 = previous …
+  const [offset, setOffset] = useState(0);
+  const [slide] = useState(() => new Animated.Value(0));
+  const [turn] = useState(() => (dir: 1 | -1) => {
+    // Slide the page out, switch month, slide the new page in.
+    Animated.timing(slide, { toValue: -dir, duration: 140, easing: Easing.in(Easing.quad), useNativeDriver: true }).start(() => {
+      setOffset((o) => o + dir);
+      slide.setValue(dir);
+      Animated.timing(slide, { toValue: 0, duration: 200, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
+    });
+  });
+  const [pan] = useState(() => PanResponder.create({
+    onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderRelease: (_e, g) => {
+      if (g.dx < -30) turn(1);
+      else if (g.dx > 30) turn(-1);
+    },
+  }));
+  const pageX = slide.interpolate({ inputRange: [-1, 1], outputRange: [-W * 0.55, W * 0.55] });
+  const pageFade = slide.interpolate({ inputRange: [-1, 0, 1], outputRange: [0, 1, 0] });
+
+  const shown = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+  const year = shown.getFullYear();
+  const month = shown.getMonth();
+  const today = offset === 0 ? now.getDate() : -1;
   const days = new Date(year, month + 1, 0).getDate();
   const lead = new Date(year, month, 1).getDay(); // Sunday first
   const cells: (number | null)[] = [...Array(lead).fill(null), ...Array.from({ length: days }, (_, i) => i + 1)];
@@ -56,17 +81,27 @@ export function MiniCalendar(_props: { accent?: string; text?: string; muted?: s
   const pageH = 46 + rows * 17;
 
   return (
-    <View style={{ width: W + 26, height: pageH + 30 }}
-      accessibilityLabel={`Calendar: ${MONTHS[month]} ${year}, today is the ${today}th`}>
+    // userSelect: no blue text highlight when swiping with a mouse on the website.
+    <View style={{ width: W + 26, height: pageH + 30, userSelect: 'none' } as never}
+      accessibilityLabel={`Calendar: ${MONTHS[month]} ${year}. Swipe for other months.`} {...pan.panHandlers}>
       {/* Pages stacked behind, fluttering a little more */}
       <Animated.View style={[st.page, { height: pageH, backgroundColor: BRONZE, left: 20, top: 18, transform: [{ rotate: back }] }]} />
       <Animated.View style={[st.page, { height: pageH, backgroundColor: GOLD_LIGHT, left: 10, top: 13, transform: [{ rotate: middle }] }]} />
 
       {/* Front page */}
       <Animated.View style={[st.page, { height: pageH, backgroundColor: PAPER, left: 0, top: 8, transform: [{ rotate: front }] }]}>
+        <Animated.View style={{ transform: [{ translateX: pageX }], opacity: pageFade }}>
         <View style={st.heartRow}>
-          <Text style={st.monthName}>{MONTHS[month]} {year}</Text>
-          <Ionicons name="heart" size={10} color={GOLD} />
+          <Pressable onPress={() => turn(-1)} hitSlop={8} accessibilityLabel="Previous month">
+            <Ionicons name="chevron-back" size={11} color={GOLD} />
+          </Pressable>
+          <Pressable onPress={() => offset !== 0 && setOffset(0)} accessibilityLabel="Back to this month">
+            <Text style={st.monthName}>{MONTHS[month]} {year}</Text>
+          </Pressable>
+          <Ionicons name="barbell" size={11} color={GOLD} />
+          <Pressable onPress={() => turn(1)} hitSlop={8} accessibilityLabel="Next month">
+            <Ionicons name="chevron-forward" size={11} color={GOLD} />
+          </Pressable>
         </View>
         <View style={st.row}>
           {WEEK.map((w, i) => (
@@ -84,6 +119,7 @@ export function MiniCalendar(_props: { accent?: string; text?: string; muted?: s
             ))}
           </View>
         ))}
+        </Animated.View>
       </Animated.View>
 
       {/* Chunky gold rings over the top edge */}

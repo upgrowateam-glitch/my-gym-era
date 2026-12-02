@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform, Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { ApiError } from '@/lib/api';
 import { confirm } from '@/lib/confirm';
 import { useApi } from '@/lib/useApi';
@@ -144,6 +145,8 @@ export function WalkTrackerCard({
   const accent = autoStatus === 'ok' ? GREEN : p.accent;
 
   return (
+    <Pressable onPress={() => router.push('/steps')} accessibilityRole="button" accessibilityLabel="Steps today, open details"
+      style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}>
     <Card p={p} style={{ gap: 12, borderColor: accent + '55', backgroundColor: p.card }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: accent + '20', alignItems: 'center', justifyContent: 'center' }}>
@@ -169,7 +172,12 @@ export function WalkTrackerCard({
       {autoStatus === 'needs_permission' && (
         <Button p={p} label="Allow step counting" icon="footsteps-outline" loading={syncing} onPress={() => void sync(true)} />
       )}
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4 }}>
+        <Text style={{ color: p.accent, fontSize: 12.5, fontWeight: '700' }}>See details &amp; past days</Text>
+        <Ionicons name="chevron-forward" size={15} color={p.accent} />
+      </View>
     </Card>
+    </Pressable>
   );
 }
 
