@@ -9,9 +9,11 @@ import { confirm } from '@/lib/confirm';
 import { useApi } from '@/lib/useApi';
 import { getFitnessOf } from '@/lib/fitness';
 import {
-  formatSteps, formatWalkDuration, WALK_SOURCE_LABELS, walksApi, type WalkSession,
+  formatSteps, formatWalkDuration, strideMetersForHeight, WALK_SOURCE_LABELS, walksApi, type WalkSession,
 } from '@/lib/walks';
 import { autoStepsInstalled, syncAutoSteps, type AutoStepsSource, type AutoStepsStatus } from '@/lib/autoSteps';
+import { useLiveStepCounter } from '@/lib/liveSteps';
+import { todayKey } from '@/lib/workouts';
 import { getItem, setItem } from '@/lib/storage';
 import { Button, Card, Notice, type Palette } from '@/components/ui/UI';
 import { GREEN, Loading, Mini, MiniRow, Muted, Panel, shortDate } from '@/components/staff/DashboardUI';
@@ -65,13 +67,36 @@ export function WalkTrackerCard({
   const heightRef = useRef(resolvedHeightCm);
   useEffect(() => { heightRef.current = resolvedHeightCm; }, [resolvedHeightCm]);
 
+  // Live counting while the app is open: steps since the last save are added on
+  // top of the saved total, so the numbers go up while you walk.
+  const [appActive, setAppActive] = useState(AppState.currentState === 'active');
+  const live = useLiveStepCounter(Platform.OS !== 'web' && autoStatus === 'ok' && appActive);
+  const liveRef = useRef(live);
+  useEffect(() => { liveRef.current = live; }, [live]);
+  // Today's automatic total that is already saved on the server.
+  const savedToday = useRef<{ date: string; steps: number }>({ date: '', steps: 0 });
+
   const sync = useCallback(async (ask: boolean) => {
     setSyncing(true);
     try {
       const r = await syncAutoSteps(ask, heightRef.current);
       setAutoStatus(r.status);
       setAutoSource(r.source);
-      if (r.status === 'ok') savedRef.current?.();
+      if (r.status === 'ok') {
+        // Health Connect / the step chip can lag a few minutes behind the live
+        // sensor: keep whichever is higher, save it, then count on from there.
+        const day = todayKey();
+        const counted = r.days.find((x) => x.date === day)?.steps ?? 0;
+        const before = savedToday.current.date === day ? savedToday.current.steps : 0;
+        const total = Math.max(counted, before + liveRef.current.count);
+        if (total > counted) {
+          const stride = strideMetersForHeight(heightRef.current);
+          await walksApi.autoSync([{ date: day, steps: total, distanceMeters: Math.round(total * stride) }]).catch(() => {});
+        }
+        savedToday.current = { date: day, steps: total };
+        liveRef.current.restart();
+        savedRef.current?.();
+      }
     } catch {
       // No connection right now: try again next time the app opens.
     } finally {
@@ -86,9 +111,24 @@ export function WalkTrackerCard({
       if (!asked) await setItem(ASKED_KEY, '1').catch(() => {});
       await sync(!asked);
     })();
-    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') void sync(false); });
+    const sub = AppState.addEventListener('change', (s) => {
+      setAppActive(s === 'active');
+      if (s === 'active') void sync(false);
+    });
     return () => sub.remove();
   }, [sync]);
+
+  // While the app is open: save the live count every 2 minutes (trainers see it too).
+  useEffect(() => {
+    if (Platform.OS === 'web' || autoStatus !== 'ok' || !appActive) return;
+    const t = setInterval(() => { void sync(false); }, 120_000);
+    return () => clearInterval(t);
+  }, [autoStatus, appActive, sync]);
+
+  const stride = strideMetersForHeight(resolvedHeightCm);
+  const shownSteps = (todaySummary?.steps ?? 0) + live.count;
+  const shownKm = (todaySummary?.distanceKm ?? 0) + (live.count * stride) / 1000;
+  const isLive = Platform.OS !== 'web' && autoStatus === 'ok' && appActive;
 
   const statusText = autoStatus === 'ok'
     ? (autoSource === 'health_connect' ? 'Counted automatically (Health Connect)' : 'Counted automatically by your phone')
@@ -113,12 +153,17 @@ export function WalkTrackerCard({
           <Text style={{ color: p.text, fontSize: 15.5, fontWeight: '800' }}>Steps today</Text>
           <Text style={{ color: p.textSecondary, fontSize: 12 }} numberOfLines={2}>{statusText}</Text>
         </View>
-        {syncing && <Text style={{ color: p.textSecondary, fontSize: 11.5 }}>Updating…</Text>}
+        {isLive ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: GREEN + '22' }}>
+            <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: GREEN }} />
+            <Text style={{ color: GREEN, fontSize: 11.5, fontWeight: '800' }}>Live</Text>
+          </View>
+        ) : syncing ? <Text style={{ color: p.textSecondary, fontSize: 11.5 }}>Updating…</Text> : null}
       </View>
 
       <MiniRow>
-        <Mini label="Steps" value={formatSteps(todaySummary?.steps ?? 0)} />
-        <Mini label="Distance" value={`${(todaySummary?.distanceKm ?? 0).toFixed(2)} km`} />
+        <Mini label="Steps" value={formatSteps(shownSteps)} />
+        <Mini label="Distance" value={`${shownKm.toFixed(2)} km`} />
       </MiniRow>
 
       {autoStatus === 'needs_permission' && (
