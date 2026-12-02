@@ -7,9 +7,12 @@ import { router } from 'expo-router';
 import { useUnreadNotificationsCount } from '@/lib/notifications';
 import { ChatHeaderButton } from '@/components/chat/ChatHeaderButton';
 import type { Palette } from '@/components/ui/UI';
+import { useAdminAttention } from '@/components/staff/AdminAttention';
 
 export function NotificationBell({ p }: { p: Palette }) {
-  const unread = useUnreadNotificationsCount();
+  // Admins: things waiting for them (signups, users without a trainer…) count too.
+  const attention = useAdminAttention().total;
+  const unread = useUnreadNotificationsCount() + attention;
 
   return (
     <Pressable

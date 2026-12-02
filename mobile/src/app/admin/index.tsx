@@ -1,5 +1,5 @@
-// Admin → Home: a friendly start screen — what needs attention, today at the
-// gym. (Members and trainers are in the Users tab.) The detailed
+// Admin → Home: a friendly start screen with today at the gym. (What needs
+// attention is in Notifications 🔔; members and trainers are in the Users tab.) The detailed
 // dashboard lives in Users → Overview. Real data only; what an Admin sees
 // follows their access switches (the server enforces the same rules).
 
@@ -16,9 +16,9 @@ import { Button, Notice } from '@/components/ui/UI';
 import { useMasqueradeSwitch } from '@/components/staff/MasqueradeSwitch';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
 import {
-  ACCENTS, HOME_BACKGROUNDS, HomeBackground, ADMIN_HERO_IMAGE, dashboardStyles, fmt, Grid, Hero, TWO_COLUMNS_MIN,
+  ACCENTS, HOME_BACKGROUNDS, HomeBackground, ADMIN_HERO_IMAGE, dashboardStyles, fmt, Hero, TWO_COLUMNS_MIN,
 } from '@/components/staff/DashboardUI';
-import { AttentionList, HomeSection, TodayTiles, type TodayTile } from '@/components/staff/HomeUI';
+import { HomeSection, TodayTiles, type TodayTile } from '@/components/staff/HomeUI';
 import { greeting } from '@/components/staff/greeting';
 import { ADMIN as p } from '@/theme/palettes';
 
@@ -29,7 +29,6 @@ export default function AdminHome() {
   const { user } = useAuth();
   const { allowed: canActTrainer, switchToTrainer } = useMasqueradeSwitch();
   const viewUsers = can(user, 'view_users');
-  const inviteTrainers = can(user, 'invite_trainers');
 
   const data = useApi(async () => {
     const [stats, users, activity] = await Promise.all([
@@ -77,26 +76,9 @@ export default function AdminHome() {
           </Hero>
           {data.error && <Notice text={data.error} />}
 
-          <Grid twoCols={twoCols}>
-            <HomeSection title="Needs your attention">
-              <AttentionList loading={!d} items={[
-                ...(viewUsers ? [{
-                  icon: 'person-add-outline' as const, title: 'New signups to approve', count: d?.stats.pendingSignups ?? 0,
-                  detail: 'They can start once you approve them.', onPress: () => usersTab('users'),
-                }, {
-                  icon: 'git-network-outline' as const, title: 'Users without a trainer', count: d?.stats.unassignedClients ?? 0,
-                  detail: 'Assign a trainer so they get plans.', onPress: () => usersTab('users'),
-                }] : []),
-                ...(inviteTrainers ? [{
-                  icon: 'mail-unread-outline' as const, title: 'Invitations not used yet', count: d?.stats.pendingInvitations ?? 0,
-                  detail: 'Trainers you invited who have not joined.', onPress: () => go('/admin/invitations'),
-                }] : []),
-              ]} />
-            </HomeSection>
-            <HomeSection title={viewUsers ? 'Today at the gym' : 'Your team'}>
-              <TodayTiles tiles={today} />
-            </HomeSection>
-          </Grid>
+          <HomeSection title={viewUsers ? 'Today at the gym' : 'Your team'}>
+            <TodayTiles tiles={today} />
+          </HomeSection>
 
         </View>
       </ScrollView>

@@ -12,6 +12,7 @@ import { useApi } from '@/lib/useApi';
 import { RequireRole } from '@/components/RequireRole';
 import { BackPage } from '@/components/staff/BackPage';
 import { Loading } from '@/components/staff/DashboardUI';
+import { AdminAttentionSection } from '@/components/staff/AdminAttention';
 import { Button, Chips, Empty, Notice, type IconName } from '@/components/ui/UI';
 import { SUPER as p } from '@/theme/palettes';
 
@@ -108,6 +109,7 @@ function NotificationsScreen() {
       refreshing={feed.loading && !!feed.data}
       maxWidth={760}
     >
+      <AdminAttentionSection />
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
         <Chips
           p={p}
