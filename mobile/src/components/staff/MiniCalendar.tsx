@@ -1,6 +1,6 @@
 // A small desk calendar for the Home banner (like a spiral-bound paper desk
 // calendar on a stand): big month number + month name, the year, and the
-// dates with Sundays in red and Saturdays in blue. Today has a gold circle.
+// dates (SUN header in red, SAT in blue). Today has a gold circle.
 // It moves to the next date by itself at midnight.
 
 import { useEffect, useState } from 'react';
@@ -12,9 +12,9 @@ const PAPER = '#FBFAF6';
 const INK = '#1F1D1B';
 const RED = '#B4463C';
 const BLUE = '#2F5C8A';
-const CELL = 25;
-const WIDTH = CELL * 7 + 18;
-const COILS = 7;
+const CELL = 20;
+const WIDTH = CELL * 7 + 14;
+const COILS = 6;
 
 const dayColor = (col: number) => (col === 0 ? RED : col === 6 ? BLUE : INK);
 
@@ -74,7 +74,7 @@ export function MiniCalendar({ accent }: { accent: string; text?: string; muted?
                     <Text style={[st.date, { color: '#17120A' }]}>{d}</Text>
                   </View>
                 ) : d ? (
-                  <Text style={[st.date, { color: dayColor(i) }]}>{d}</Text>
+                  <Text style={[st.date, { color: INK }]}>{d}</Text>
                 ) : null}
               </View>
             ))}
@@ -87,20 +87,20 @@ export function MiniCalendar({ accent }: { accent: string; text?: string; muted?
 
 const st = StyleSheet.create({
   paper: {
-    width: WIDTH, backgroundColor: PAPER, borderRadius: 6, paddingHorizontal: 9, paddingBottom: 9,
+    width: WIDTH, backgroundColor: PAPER, borderRadius: 5, paddingHorizontal: 7, paddingBottom: 7,
     shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 8, shadowOffset: { width: 0, height: 5 }, elevation: 6,
   },
-  back: { position: 'absolute', height: 20, borderRadius: 6, backgroundColor: '#E4E0D6', alignSelf: 'center' },
-  coils: { flexDirection: 'row', justifyContent: 'space-around', marginTop: -9, marginHorizontal: 6 },
-  coil: { width: 7, height: 15, borderRadius: 4, borderWidth: 2, borderColor: '#A9A9AD', backgroundColor: '#D9D9DD' },
-  hole: { width: 6, height: 4, borderRadius: 3, backgroundColor: '#3B3A38', marginTop: -3 },
-  header: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', paddingHorizontal: 3, marginTop: 4, marginBottom: 4 },
-  monthNum: { color: INK, fontSize: 24, fontWeight: '900', lineHeight: 26 },
-  monthName: { color: INK, fontSize: 9, fontWeight: '800', letterSpacing: 0.6, marginBottom: 4 },
-  year: { color: INK, fontSize: 10.5, fontWeight: '800', marginBottom: 4 },
+  back: { position: 'absolute', height: 16, borderRadius: 6, backgroundColor: '#E4E0D6', alignSelf: 'center' },
+  coils: { flexDirection: 'row', justifyContent: 'space-around', marginTop: -7, marginHorizontal: 5 },
+  coil: { width: 6, height: 12, borderRadius: 3, borderWidth: 1.5, borderColor: '#A9A9AD', backgroundColor: '#D9D9DD' },
+  hole: { width: 5, height: 3, borderRadius: 2, backgroundColor: '#3B3A38', marginTop: -3 },
+  header: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', paddingHorizontal: 3, marginTop: 2, marginBottom: 3 },
+  monthNum: { color: INK, fontSize: 19, fontWeight: '900', lineHeight: 21 },
+  monthName: { color: INK, fontSize: 7.5, fontWeight: '800', letterSpacing: 0.5, marginBottom: 3 },
+  year: { color: INK, fontSize: 8.5, fontWeight: '800', marginBottom: 3 },
   row: { flexDirection: 'row' },
-  cell: { width: CELL, height: 20, alignItems: 'center', justifyContent: 'center' },
-  head: { fontSize: 7.5, fontWeight: '900', letterSpacing: 0.2 },
-  date: { fontSize: 11.5, fontWeight: '800' },
-  today: { width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  cell: { width: CELL, height: 16, alignItems: 'center', justifyContent: 'center' },
+  head: { fontSize: 6, fontWeight: '900' },
+  date: { fontSize: 9.5, fontWeight: '800' },
+  today: { width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
 });
