@@ -1,252 +1,132 @@
-// Admin dashboard (gold): user management, trainer management, assigning
-// trainers, workout videos, food & nutrition and user progress.
-// What an Admin sees follows their access switches (set by the Super Admin);
-// the server enforces the same rules. Real data only.
+// Admin → Home: a friendly start screen — what needs attention, today at the
+// gym, quick actions and the newest members / your trainers. The detailed
+// dashboard lives in Users → Overview. Real data only; what an Admin sees
+// follows their access switches (the server enforces the same rules).
 
 import { useState } from 'react';
-import { RefreshControl, ScrollView, Text, View, type LayoutChangeEvent } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { RefreshControl, ScrollView, View, type LayoutChangeEvent } from 'react-native';
 import { router, type Href } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { can, useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
 import { useApi } from '@/lib/useApi';
-import { ALL_PERMISSIONS, PERMISSION_LABELS, type AdminStats, type TrainerSummary, type User } from '@/lib/types';
+import { notificationsApi } from '@/lib/notifications';
+import type { AdminStats, TrainerSummary, User } from '@/lib/types';
 import { Button, Notice } from '@/components/ui/UI';
 import { useMasqueradeSwitch } from '@/components/staff/MasqueradeSwitch';
-import {
-  ACCENTS, ADMIN_HERO_IMAGE, Bars, dashboardStyles, fmt, Grid, Hero, HomeActionStrip, Kpi, KpiRow, Locked,
-  Loading, Mini, MiniRow, Muted, Panel, PersonRow, shortDate, SubHead, TrainerLoadRow, TWO_COLUMNS_MIN, WarnBox, AMBER,
-} from '@/components/staff/DashboardUI';
-import { ADMIN as p } from '@/theme/palettes';
-import { library } from '@/lib/workouts';
-import { foodsApi } from '@/lib/nutrition';
-import { progressApi } from '@/lib/progress';
-import { formatSteps } from '@/lib/walks';
-import { notificationsApi } from '@/lib/notifications';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
-import { AdminActivityPanel } from '@/components/staff/AdminActivityPanel';
+import {
+  ACCENTS, ADMIN_HERO_IMAGE, dashboardStyles, fmt, Grid, Hero, HomeActionStrip, shortDate, TWO_COLUMNS_MIN,
+} from '@/components/staff/DashboardUI';
+import { AttentionList, HomeSection, PeopleStrip, TodayTiles, type TodayTile } from '@/components/staff/HomeUI';
+import { greeting } from '@/components/staff/greeting';
+import { ADMIN as p } from '@/theme/palettes';
 
 const go = (href: Href) => router.push(href);
-const NEEDS_VIEW_USERS = 'Needs the "View all users" access from the Super Admin.';
+const usersTab = (tab: 'overview' | 'users' | 'trainers') => go({ pathname: '/admin/users', params: { tab } });
 
-/** New users per month for the last 6 months (this month last). */
-function signupsByMonth(users: User[]) {
-  const now = new Date();
-  return Array.from({ length: 6 }, (_, i) => {
-    const d = new Date(now.getFullYear(), now.getMonth() - 5 + i, 1);
-    const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-    return { month, count: users.filter((u) => u.createdAt.slice(0, 7) === month).length };
-  });
-}
-
-export default function AdminDashboard() {
+export default function AdminHome() {
   const { user } = useAuth();
   const { allowed: canActTrainer, switchToTrainer } = useMasqueradeSwitch();
   const viewUsers = can(user, 'view_users');
   const inviteTrainers = can(user, 'invite_trainers');
 
   const data = useApi(async () => {
-    const [stats, trainers, users, categories, videos, foods, foodCategories, progress, activity] = await Promise.all([
+    const [stats, trainers, users, activity] = await Promise.all([
       api.get<AdminStats>('/api/admin/stats'),
       api.get<{ trainers: TrainerSummary[] }>('/api/admin/trainers').then((r) => r.trainers),
       viewUsers ? api.get<{ users: User[] }>('/api/users', { role: 'client' }).then((r) => r.users) : Promise.resolve(null),
-      library.categories().then((r) => r.length),
-      library.videos(),
-      foodsApi.foods().then((r) => r.length),
-      foodsApi.categories().then((r) => r.length),
-      viewUsers ? progressApi.adminOverview() : Promise.resolve(null),
-      viewUsers ? notificationsApi.adminActivity() : Promise.resolve(null),
+      viewUsers ? notificationsApi.adminActivity().catch(() => null) : Promise.resolve(null),
     ]);
-    return { stats, trainers, users, categories, videos: videos.length, minutes: videos.reduce((n, v) => n + v.durationMinutes, 0), foods, foodCategories, progress, activity };
-  }, `dashboard:admin:${viewUsers}`);
+    return { stats, trainers, users, activity };
+  }, `home:admin:${viewUsers}`);
   const d = data.data;
 
   const [width, setWidth] = useState(0);
   const twoCols = width >= TWO_COLUMNS_MIN;
   const first = user?.displayName?.split(' ')[0] || 'Admin';
+  const month = new Date().toISOString().slice(0, 7);
+  const newest = d?.users ? [...d.users].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 12) : [];
+  const s = d?.activity?.summary;
 
-  const users = d?.users ?? null;
-  const active = users?.filter((u) => !u.isArchived) ?? [];
-  const unassigned = active.filter((u) => !u.trainerId);
-  const newest = users ? [...users].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5) : [];
-  const profilePct = active.length ? Math.round((active.filter((u) => u.profileCompleted).length / active.length) * 100) : 0;
-  const newThisMonth = users ? users.filter((u) => u.createdAt.slice(0, 7) === new Date().toISOString().slice(0, 7)).length : 0;
-  const maxLoad = Math.max(1, ...(d?.trainers ?? []).map((t) => t.clientCount));
+  const today: TodayTile[] = viewUsers ? [
+    { icon: 'barbell-outline', label: 'Workouts today', value: s ? `${fmt(s.workoutsCompletedToday)}/${fmt(s.workoutsToday)}` : '–', note: 'done / planned' },
+    { icon: 'nutrition-outline', label: 'Meals logged', value: s ? fmt(s.mealsLoggedToday) : '–', note: 'today' },
+    { icon: 'chatbubbles-outline', label: 'Messages', value: s ? fmt(s.messages24h) : '–', note: 'last 24 hours' },
+    { icon: 'sparkles-outline', label: 'New members', value: d?.users ? fmt(d.users.filter((u) => u.createdAt.slice(0, 7) === month).length) : '–', note: 'this month', onPress: () => usersTab('users') },
+  ] : [
+    { icon: 'barbell-outline', label: 'My trainers', value: d ? fmt(d.stats.myTrainers) : '–', note: 'you manage', onPress: () => usersTab('trainers') },
+    { icon: 'mail-unread-outline', label: 'Invitations', value: d ? fmt(d.stats.pendingInvitations) : '–', note: 'pending', onPress: () => go('/admin/invitations') },
+  ];
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: p.bg }} edges={['top', 'left', 'right']}>
       <ScrollView contentContainerStyle={dashboardStyles.page}
         refreshControl={<RefreshControl refreshing={data.loading && !!d} onRefresh={data.reload} tintColor={p.accent} />}>
-        <View onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)} style={{ gap: 16 }}>
+        <View onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)} style={{ gap: 22 }}>
           <Hero
             wide={twoCols}
             image={ADMIN_HERO_IMAGE}
-            badge="ADMIN · OPERATIONS"
-            badgeIcon="layers-outline"
+            badge="ADMIN · HOME"
+            badgeIcon="home-outline"
             accentColor={ACCENTS.admin}
             headerRight={<NotificationBell p={p} />}
-            hello={`Welcome back, ${first}`}
-            title="Manage your gym"
+            hello={`${greeting()}, ${first}`}
+            title="Let's run a great gym today"
           >
             {canActTrainer && <Button p={p} small kind="outline" label="Act as Trainer" icon="swap-horizontal-outline" onPress={() => void switchToTrainer()} />}
           </Hero>
           {data.error && <Notice text={data.error} />}
 
-          <HomeActionStrip
-            accentColor={ACCENTS.admin}
-            items={[
-              ...(viewUsers ? [{
-                icon: 'people-outline' as const, label: 'Users & signups',
-                detail: 'Assign trainers & approve', onPress: () => go('/admin/users'),
-              }] : []),
-              {
-                icon: 'barbell-outline', label: 'My trainers',
-                detail: 'Coach team overview', onPress: () => go({ pathname: '/admin/users', params: { tab: 'trainers' } }),
-              },
-              {
-                icon: 'videocam-outline', label: 'Library',
-                detail: 'Workouts & nutrition',
-                onPress: () => go('/admin/library'),
-              },
-              ...(inviteTrainers ? [{
-                icon: 'mail-outline' as const, label: 'Invitations',
-                detail: 'Invite a coach', onPress: () => go('/admin/invitations'),
-              }] : []),
-            ]}
-          />
+          <Grid twoCols={twoCols}>
+            <HomeSection title="Needs your attention">
+              <AttentionList loading={!d} items={[
+                ...(viewUsers ? [{
+                  icon: 'person-add-outline' as const, title: 'New signups to approve', count: d?.stats.pendingSignups ?? 0,
+                  detail: 'They can start once you approve them.', onPress: () => usersTab('users'),
+                }, {
+                  icon: 'git-network-outline' as const, title: 'Users without a trainer', count: d?.stats.unassignedClients ?? 0,
+                  detail: 'Assign a trainer so they get plans.', onPress: () => usersTab('users'),
+                }] : []),
+                ...(inviteTrainers ? [{
+                  icon: 'mail-unread-outline' as const, title: 'Invitations not used yet', count: d?.stats.pendingInvitations ?? 0,
+                  detail: 'Trainers you invited who have not joined.', onPress: () => go('/admin/invitations'),
+                }] : []),
+              ]} />
+            </HomeSection>
+            <HomeSection title={viewUsers ? 'Today at the gym' : 'Your team'}>
+              <TodayTiles tiles={today} />
+            </HomeSection>
+          </Grid>
 
-          {viewUsers && (d?.stats.pendingSignups ?? 0) > 0 && (
-            <WarnBox action="Review" onPress={() => go('/admin/users')}
-              text={`${d!.stats.pendingSignups === 1 ? '1 new user signup is' : `${fmt(d!.stats.pendingSignups!)} new user signups are`} waiting for admin approval.`} />
+          <HomeSection title="Quick actions">
+            <HomeActionStrip accentColor={ACCENTS.admin} items={[
+              ...(viewUsers ? [{ icon: 'people-outline' as const, label: 'Users', detail: 'Approve & assign trainers', onPress: () => usersTab('users') }] : []),
+              { icon: 'barbell-outline', label: 'Trainers', detail: 'Your coach team', onPress: () => usersTab('trainers') },
+              ...(inviteTrainers ? [{ icon: 'person-add-outline' as const, label: 'Invite trainer', detail: 'Send a join link', onPress: () => go('/admin/invitations') }] : []),
+              { icon: 'videocam-outline', label: 'Add video', detail: 'Workout library', onPress: () => go('/video-form') },
+              { icon: 'nutrition-outline', label: 'Add food', detail: 'Food library', onPress: () => go('/food-form') },
+              { icon: 'stats-chart-outline', label: 'Dashboard', detail: 'Charts & numbers', onPress: () => usersTab('overview') },
+            ]} />
+          </HomeSection>
+
+          {viewUsers && (
+            <HomeSection title="Newest members" action={{ label: 'All users', onPress: () => usersTab('users') }}>
+              <PeopleStrip
+                people={newest.map((u) => ({ id: u.uid, name: u.displayName || u.email, caption: shortDate(u.createdAt) }))}
+                onPress={(id) => go(`/member/${id}`)}
+                empty={d ? 'No members yet. Users sign up in the app.' : 'Loading…'}
+              />
+            </HomeSection>
           )}
 
-          <KpiRow>
-            {viewUsers && <Kpi minWidth={150} accentColor={ACCENTS.admin} icon="people-outline" label="Users" value={d?.stats.clients} onPress={() => go('/admin/users')}
-              note={d ? `${fmt(d.stats.archivedClients)} deactivated` : undefined} />}
-            <Kpi minWidth={150} accentColor={ACCENTS.admin} icon="barbell-outline" label="My trainers" value={d?.stats.myTrainers}
-              onPress={() => go({ pathname: '/admin/users', params: { tab: 'trainers' } })}
-              note="Trainers you invited" />
-            {viewUsers && <Kpi minWidth={150} accentColor={ACCENTS.admin} icon="sparkles-outline" label="New this month" value={users ? newThisMonth : undefined}
-              onPress={() => go('/admin/users')} note="New registrations" />}
-            {viewUsers && <Kpi minWidth={150} accentColor={ACCENTS.admin} icon="git-network-outline" label="No trainer" value={d?.stats.unassignedClients}
-              onPress={() => go('/admin/users')} note={d?.stats.unassignedClients ? 'Need a trainer' : 'Everyone assigned'}
-              noteColor={d?.stats.unassignedClients ? AMBER : undefined} />}
-            {inviteTrainers && <Kpi minWidth={150} accentColor={ACCENTS.admin} icon="mail-unread-outline" label="Invitations" value={d?.stats.pendingInvitations}
-              onPress={() => go('/admin/invitations')} note="Pending" />}
-          </KpiRow>
-
-          <Grid twoCols={twoCols}>
-            {/* 1. User management */}
-            <Panel title="User management" icon="people-outline"
-              action={viewUsers ? { label: 'All users', onPress: () => go('/admin/users') } : undefined}>
-              {!viewUsers ? <Locked text={NEEDS_VIEW_USERS} /> : !users ? <Loading /> : (
-                <>
-                  <MiniRow>
-                    <Mini label="Profile done" value={`${profilePct}%`} />
-                  </MiniRow>
-                  <SubHead>New users per month</SubHead>
-                  <Bars data={signupsByMonth(users)} />
-                  <SubHead>Newest users</SubHead>
-                  {newest.length === 0 ? <Muted>No users yet. Users sign up in the app.</Muted>
-                    : newest.map((u) => (
-                      <PersonRow key={u.uid} name={u.displayName || u.email} right={shortDate(u.createdAt)} onPress={() => go(`/member/${u.uid}`)}
-                        detail={`${u.trainerName ? `Trainer: ${u.trainerName}` : 'No trainer yet'}${u.isArchived ? ' · Deactivated' : ''}`} />
-                    ))}
-                </>
-              )}
-            </Panel>
-
-            {/* 2. Trainer management */}
-            <Panel title="Trainer management" icon="barbell-outline"
-              action={{ label: 'All trainers', onPress: () => go({ pathname: '/admin/users', params: { tab: 'trainers' } }) }}>
-              {!d ? <Loading /> : (
-                <>
-                  {d.trainers.length === 0
-                    ? <Muted>No trainers yet.{inviteTrainers ? ' Invite one to get started.' : ''}</Muted>
-                    : d.trainers.map((t) => (
-                      <TrainerLoadRow key={t.uid} name={t.displayName || t.email} detail={t.email} count={t.clientCount} max={maxLoad}
-                        onPress={() => go(`/coach/${t.uid}`)} />
-                    ))}
-                  {!can(user, 'manage_trainers') && (
-                    <Muted>Activating / deactivating trainers needs access from the Super Admin.</Muted>
-                  )}
-                </>
-              )}
-            </Panel>
-          </Grid>
-
-          <Grid twoCols={twoCols}>
-            {/* 3. Assign trainers to users */}
-            <Panel title="Assign trainers to users" icon="git-network-outline"
-              action={viewUsers ? { label: 'Assign', onPress: () => go('/admin/users') } : undefined}>
-              {!viewUsers ? <Locked text={NEEDS_VIEW_USERS} /> : !users ? <Loading /> : (
-                <>
-                  {unassigned.length === 0 && <Muted>Every active user has a trainer.</Muted>}
-                  {unassigned.slice(0, 5).map((u) => (
-                    <PersonRow key={u.uid} name={u.displayName || u.email} onPress={() => go(`/member/${u.uid}`)} detail={`Joined ${shortDate(u.createdAt)}`}
-                      right={<Ionicons name="chevron-forward" size={18} color={p.textSecondary} />} />
-                  ))}
-                  <Muted>Each user has one trainer at a time; you can assign any active trainer and reassign whenever needed.</Muted>
-                </>
-              )}
-            </Panel>
-
-            {/* 4–6. Library and progress (later phases) */}
-            <View style={{ gap: 16 }}>
-              <Panel title="Workout video management" icon="play-circle-outline" action={{ label: 'Library', onPress: () => go('/admin/library') }}>
-                {!d ? <Loading /> : (
-                  <MiniRow>
-                    <Mini label="Videos" value={fmt(d.videos)} />
-                    <Mini label="Categories" value={fmt(d.categories)} />
-                    <Mini label="Total time" value={`${Math.round(d.minutes / 6) / 10} h`} />
-                  </MiniRow>
-                )}
-                <Button p={p} label="Add a video" icon="add" onPress={() => go('/video-form')} />
-              </Panel>
-              <Panel title="Food & nutrition management" icon="nutrition-outline"
-                action={{ label: 'Foods', onPress: () => go({ pathname: '/admin/library', params: { section: 'foods' } }) }}>
-                {!d ? <Loading /> : (
-                  <MiniRow>
-                    <Mini label="Foods" value={fmt(d.foods)} />
-                    <Mini label="Food categories" value={fmt(d.foodCategories)} />
-                  </MiniRow>
-                )}
-                <Button p={p} label="Add a food" icon="add" onPress={() => go('/food-form')} />
-              </Panel>
-              <Panel title="User progress overview" icon="trending-up-outline"
-                action={viewUsers ? { label: 'All users', onPress: () => go('/admin/users') } : undefined}>
-                {!viewUsers ? <Locked text={NEEDS_VIEW_USERS} /> : !d?.progress ? <Loading /> : (
-                  <>
-                    <MiniRow>
-                      <Mini label="Active (7d)" value={`${d.progress.totals.activeClients7d}/${d.progress.totals.clients}`} />
-                      <Mini label="Workouts" value={`${d.progress.totals.completedWorkouts}/${d.progress.totals.totalWorkouts}`} />
-                      <Mini label="Exercises (wk)" value={d.progress.totals.weekExercisesPlanned ? `${Math.round((d.progress.totals.weekExercisesDone / d.progress.totals.weekExercisesPlanned) * 100)}%` : '—'} />
-                      <Mini label="Meals (wk)" value={d.progress.totals.weekMealsPlanned ? `${Math.round((d.progress.totals.weekMealsDone / d.progress.totals.weekMealsPlanned) * 100)}%` : '—'} />
-                      <Mini label="Walks (wk)" value={`${formatSteps(d.progress.totals.weekSteps ?? 0)} · ${(d.progress.totals.weekDistanceKm ?? 0).toFixed(1)} km`} />
-                    </MiniRow>
-                    <Muted>Open any user to view their walking records, weight &amp; BMI history, daily activity, weekly report and progress photos.</Muted>
-                  </>
-                )}
-              </Panel>
-            </View>
-          </Grid>
-
-          {viewUsers && <AdminActivityPanel activity={d?.activity} />}
-
-          {/* My access */}
-          <Panel title="My access" icon="key-outline">
-            {ALL_PERMISSIONS.map((perm) => {
-              const on = can(user, perm);
-              return (
-                <View key={perm} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                  <Ionicons name={on ? 'checkmark-circle' : 'close-circle-outline'} size={20} color={on ? p.accent : p.textSecondary} />
-                  <Text style={{ color: on ? p.text : p.textSecondary, fontSize: 14.5, flex: 1 }}>{PERMISSION_LABELS[perm].title}</Text>
-                </View>
-              );
-            })}
-            <Muted>Access is set by the Super Admin.</Muted>
-          </Panel>
+          <HomeSection title="Your trainers" action={{ label: 'All trainers', onPress: () => usersTab('trainers') }}>
+            <PeopleStrip
+              people={(d?.trainers ?? []).map((t) => ({ id: t.uid, name: t.displayName || t.email, caption: `${fmt(t.clientCount)} ${t.clientCount === 1 ? 'user' : 'users'}` }))}
+              onPress={(id) => go(`/coach/${id}`)}
+              empty={d ? (inviteTrainers ? 'No trainers yet. Invite one with "Invite trainer".' : 'No trainers yet.') : 'Loading…'}
+            />
+          </HomeSection>
         </View>
       </ScrollView>
     </SafeAreaView>

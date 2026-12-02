@@ -19,7 +19,8 @@ export default function TrainerLayout() {
         screenOptions={{ ...tabBarOptions(TRAINER), tabBarPosition: wide ? 'left' : 'bottom' }}
         tabBar={wide ? (props) => <Sidebar {...props} p={TRAINER} /> : undefined}
       >
-        <Tabs.Screen name="index" options={{ title: 'Dashboard', tabBarIcon: tabIcon('grid-outline') }} />
+        <Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: tabIcon('home-outline') }} />
+        <Tabs.Screen name="dashboard" options={{ title: 'Dashboard', tabBarIcon: tabIcon('stats-chart-outline') }} />
         <Tabs.Screen
           name="messages"
           options={{

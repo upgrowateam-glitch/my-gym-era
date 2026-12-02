@@ -19,7 +19,7 @@ export default function AdminLayout() {
         screenOptions={{ ...tabBarOptions(ADMIN), tabBarPosition: wide ? 'left' : 'bottom' }}
         tabBar={wide ? (props) => <Sidebar {...props} p={ADMIN} /> : undefined}
       >
-        <Tabs.Screen name="index" options={{ title: 'Dashboard', tabBarIcon: tabIcon('grid-outline') }} />
+        <Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: tabIcon('home-outline') }} />
         <Tabs.Screen name="users" options={{
           title: can(user, 'view_users') ? 'Users' : 'Trainers',
           tabBarIcon: tabIcon('people-outline'),

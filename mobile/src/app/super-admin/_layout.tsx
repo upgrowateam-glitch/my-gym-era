@@ -16,7 +16,7 @@ export default function SuperAdminLayout() {
         screenOptions={{ ...tabBarOptions(SUPER), tabBarPosition: wide ? 'left' : 'bottom' }}
         tabBar={wide ? (props) => <Sidebar {...props} p={SUPER} /> : undefined}
       >
-        <Tabs.Screen name="index" options={{ title: 'Dashboard', tabBarIcon: tabIcon('grid-outline') }} />
+        <Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: tabIcon('home-outline') }} />
         <Tabs.Screen name="invitations" options={{ title: 'Invitations', tabBarIcon: tabIcon('mail-outline') }} />
         <Tabs.Screen name="users" options={{ title: 'Users', tabBarIcon: tabIcon('people-outline') }} />
         <Tabs.Screen name="library" options={{ title: 'Library', tabBarIcon: tabIcon('film-outline') }} />
