@@ -1,5 +1,5 @@
 // Admin → Home: a friendly start screen — what needs attention, today at the
-// gym, quick actions and the newest members / your trainers. The detailed
+// gym, the newest members and your trainers. The detailed
 // dashboard lives in Users → Overview. Real data only; what an Admin sees
 // follows their access switches (the server enforces the same rules).
 
@@ -16,7 +16,7 @@ import { Button, Notice } from '@/components/ui/UI';
 import { useMasqueradeSwitch } from '@/components/staff/MasqueradeSwitch';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
 import {
-  ACCENTS, HOME_BACKGROUNDS, HomeBackground, ADMIN_HERO_IMAGE, dashboardStyles, fmt, Grid, Hero, HomeActionStrip, shortDate, TWO_COLUMNS_MIN,
+  ACCENTS, HOME_BACKGROUNDS, HomeBackground, ADMIN_HERO_IMAGE, dashboardStyles, fmt, Grid, Hero, shortDate, TWO_COLUMNS_MIN,
 } from '@/components/staff/DashboardUI';
 import { AttentionList, HomeSection, PeopleStrip, TodayTiles, type TodayTile } from '@/components/staff/HomeUI';
 import { greeting } from '@/components/staff/greeting';
@@ -99,17 +99,6 @@ export default function AdminHome() {
               <TodayTiles tiles={today} />
             </HomeSection>
           </Grid>
-
-          <HomeSection title="Quick actions">
-            <HomeActionStrip accentColor={ACCENTS.admin} items={[
-              ...(viewUsers ? [{ icon: 'people-outline' as const, label: 'Users', detail: 'Approve & assign trainers', onPress: () => usersTab('users') }] : []),
-              { icon: 'barbell-outline', label: 'Trainers', detail: 'Your coach team', onPress: () => usersTab('trainers') },
-              ...(inviteTrainers ? [{ icon: 'person-add-outline' as const, label: 'Invite trainer', detail: 'Send a join link', onPress: () => go('/admin/invitations') }] : []),
-              { icon: 'videocam-outline', label: 'Add video', detail: 'Workout library', onPress: () => go('/video-form') },
-              { icon: 'nutrition-outline', label: 'Add food', detail: 'Food library', onPress: () => go('/food-form') },
-              { icon: 'stats-chart-outline', label: 'Dashboard', detail: 'Charts & numbers', onPress: () => usersTab('overview') },
-            ]} />
-          </HomeSection>
 
           {viewUsers && (
             <HomeSection title="Newest members" action={{ label: 'All users', onPress: () => usersTab('users') }}>
