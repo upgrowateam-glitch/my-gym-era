@@ -1,6 +1,6 @@
 // Trainer → Home: a friendly start screen — your clients at a glance (how
-// active each was this week), what needs attention, this week's numbers and
-// quick actions. The detailed lists and numbers are on Trainer → Dashboard.
+// active each was this week), what needs attention and this week's numbers.
+// The detailed lists and numbers are on Trainer → Dashboard.
 // A trainer only ever sees their own users — the server enforces this.
 
 import { useEffect, useState } from 'react';
@@ -19,7 +19,7 @@ import { Button, Notice } from '@/components/ui/UI';
 import { useMasqueradeSwitch } from '@/components/staff/MasqueradeSwitch';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
 import {
-  ACCENTS, dashboardStyles, fmt, Grid, Hero, HomeActionStrip, TRAINER_HERO_IMAGE, TWO_COLUMNS_MIN,
+  ACCENTS, dashboardStyles, fmt, Grid, Hero, TRAINER_HERO_IMAGE, TWO_COLUMNS_MIN,
 } from '@/components/staff/DashboardUI';
 import { AttentionList, HomeSection, PeopleStrip, TodayTiles } from '@/components/staff/HomeUI';
 import { greeting } from '@/components/staff/greeting';
@@ -125,14 +125,6 @@ export default function TrainerHome() {
             </HomeSection>
           </Grid>
 
-          <HomeSection title="Quick actions">
-            <HomeActionStrip accentColor={ACCENTS.trainer} items={[
-              { icon: 'calendar-outline', label: 'Weekly plan', detail: 'Workouts & meals', onPress: () => router.push('/weekly-plan') },
-              { icon: 'paper-plane-outline', label: 'Send workout', detail: 'One day', onPress: () => router.push('/send-workout') },
-              { icon: 'nutrition-outline', label: 'Diet plan', detail: 'Meals & macros', onPress: () => router.push('/nutrition-plan') },
-              { icon: 'chatbubbles-outline', label: 'Messages', detail: 'Chats & calls', onPress: () => router.push('/trainer/messages') },
-            ]} />
-          </HomeSection>
         </View>
       </ScrollView>
     </SafeAreaView>
