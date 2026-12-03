@@ -15,6 +15,8 @@ COPY migrations ./migrations
 COPY scripts ./scripts
 # Photos for the starter food list (and their credits), shipped with the server.
 COPY static ./static
+# Offline food list for nutrition auto-fill (USDA FoodData Central, public domain).
+COPY data ./data
 
 # Folder for uploaded files (kept in a Docker volume), owned by the
 # unprivileged "node" user the server runs as.

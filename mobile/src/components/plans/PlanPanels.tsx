@@ -99,6 +99,23 @@ export function FollowUpPanel({ p, userId }: { p: Palette; userId: string }) {
               </ScrollView>
             </View>
           )}
+          {days.some((d) => d.extras?.length) && (
+            <View style={{ gap: 6 }}>
+              <Text style={{ color: p.text, fontSize: 14, fontWeight: '800' }}>Extra food (not in the plan)</Text>
+              {[...days].reverse().filter((d) => d.extras?.length).map((d) => (
+                <View key={d.date} style={{ gap: 2 }}>
+                  <Text style={{ color: p.textSecondary, fontSize: 12, fontWeight: '700' }}>
+                    {dayLabel(d.date)} · {Math.round(d.extras!.reduce((n, x) => n + x.calories, 0))} kcal
+                  </Text>
+                  {d.extras!.map((x, n) => (
+                    <Text key={n} style={{ color: p.text, fontSize: 13 }} numberOfLines={1}>
+                      {mealName(x.meal)}: {x.name} · {x.amountLabel} · {Math.round(x.calories)} kcal
+                    </Text>
+                  ))}
+                </View>
+              ))}
+            </View>
+          )}
         </View>
       )}
     </Panel>

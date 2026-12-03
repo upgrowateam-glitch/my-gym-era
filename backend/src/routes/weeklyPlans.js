@@ -26,7 +26,8 @@ import { badRequest, forbidden, notFound } from '../errors.js';
 import { isStaffFor } from '../users/userModel.js';
 import * as v from '../validate.js';
 import { WORKOUT_SELECT, accessTo, insertWorkout, loadAccount, readWorkoutItems, toWorkout } from './workouts.js';
-import { MEALS } from './nutrition.js';
+import { MEALS, libraryFoods } from './nutrition.js';
+import { findByRef, resolveAmount } from '../foodLookup.js';
 
 const DAY_MS = 86400000;
 const addDays = (date, n) => new Date(Date.parse(`${date}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
@@ -180,7 +181,60 @@ todayRouter.get('/', async (req, res) => {
     `${WORKOUT_SELECT} WHERE w.user_id = $1 AND w.workout_date = $2 GROUP BY w.id, s.display_name, s.role ORDER BY w.created_at`,
     [userId, date]);
   const { rows: logs } = await query('SELECT meal, done_at, photo_urls FROM meal_logs WHERE user_id = $1 AND log_date = $2', [userId, date]);
-  res.json({ date, workouts: w.map(toWorkout), mealsDone: logs.map(toMealDone) });
+  res.json({ date, workouts: w.map(toWorkout), mealsDone: logs.map(toMealDone), extras: await extrasOf(userId, date) });
+});
+
+// ── "I also ate…": food eaten that is not in the diet plan ──
+const MAX_EXTRAS_PER_DAY = 40;
+const toExtra = (r) => ({
+  id: r.id, meal: r.meal, name: r.name, amountLabel: r.amount_label, grams: r.grams === null ? null : Number(r.grams),
+  calories: Number(r.calories), protein: Number(r.protein_g), carbs: Number(r.carbs_g), fat: Number(r.fat_g), createdAt: r.created_at,
+});
+async function extrasOf(userId, date) {
+  const { rows } = await query('SELECT * FROM food_extras WHERE user_id = $1 AND log_date = $2 ORDER BY created_at', [userId, date]);
+  return rows.map(toExtra);
+}
+function checkLogDate(date) {
+  const today = new Date().toISOString().slice(0, 10);
+  if (date > addDays(today, 1) || date < addDays(today, -7)) {
+    throw badRequest('Food can be added for the last 7 days only.', 'date_out_of_range');
+  }
+}
+
+todayRouter.post('/extras', async (req, res) => {
+  if (req.user.role !== 'client') throw forbidden('Only the user adds what they ate.', 'not_your_plan');
+  const b = v.jsonObject(req.body, 'body');
+  const date = v.dateKey(b.date, 'date');
+  checkLogDate(date);
+  const meal = v.oneOf(b.meal, 'meal', MEALS);
+  const ref = v.string(b.ref, 'ref', { max: 200, allowEmpty: false });
+  const a = v.jsonObject(b.amount, 'amount');
+  const amount = {};
+  if (a.grams !== undefined) amount.grams = v.number(a.grams, 'grams', { min: 1, max: 5000 });
+  else if (a.portion !== undefined) {
+    amount.portion = v.string(a.portion, 'portion', { max: 200, allowEmpty: false });
+    amount.count = a.count === undefined ? 1 : v.number(a.count, 'count', { min: 0.25, max: 20 });
+  } else if (a.servings !== undefined) amount.servings = v.number(a.servings, 'servings', { min: 0.25, max: 20 });
+  else throw badRequest('Say how much you ate.', 'invalid_amount');
+  // Values always come from the server's own data, never from the phone.
+  const item = findByRef(ref, ref.startsWith('food:') ? await libraryFoods() : []);
+  if (!item) throw notFound('That food was not found. Search again.', 'food_not_found');
+  const x = resolveAmount(item, amount);
+  if (!x) throw badRequest('That amount does not work for this food. Try grams.', 'invalid_amount');
+  const { rows: count } = await query('SELECT count(*)::int AS n FROM food_extras WHERE user_id = $1 AND log_date = $2', [req.user.id, date]);
+  if (count[0].n >= MAX_EXTRAS_PER_DAY) throw badRequest('That is a lot of extra food for one day. Remove some first.', 'too_many_extras');
+  await query(
+    `INSERT INTO food_extras (user_id, log_date, meal, name, amount_label, grams, calories, protein_g, carbs_g, fat_g, source_ref)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+    [req.user.id, date, meal, item.name.slice(0, 200), x.label.slice(0, 200), x.grams, x.calories, x.protein, x.carbs, x.fat, ref]);
+  res.status(201).json({ date, extras: await extrasOf(req.user.id, date) });
+});
+
+todayRouter.delete('/extras/:id', async (req, res) => {
+  const { rows } = await query('DELETE FROM food_extras WHERE id = $1 AND user_id = $2 RETURNING log_date', [req.params.id, req.user.id]);
+  if (!rows[0]) throw notFound('Not found.', 'extra_not_found');
+  const date = rows[0].log_date; // DATE comes back as "YYYY-MM-DD"
+  res.json({ ok: true, date, extras: await extrasOf(req.user.id, date) });
 });
 
 const MAX_MEAL_PHOTOS = 6;
@@ -229,6 +283,10 @@ todayRouter.get('/summary', async (req, res) => {
               FROM meal_logs l2, unnest(l2.photo_urls) AS u WHERE l2.user_id = $1 AND l2.log_date = meal_logs.log_date), '[]'::json) AS photos
      FROM meal_logs WHERE user_id = $1 AND log_date BETWEEN $2 AND $3 GROUP BY log_date`,
     [userId, from, to]);
+  const { rows: extras } = await query(
+    `SELECT log_date AS date, json_agg(json_build_object('meal', meal, 'name', name, 'amountLabel', amount_label,
+       'calories', calories, 'protein', protein_g) ORDER BY created_at) AS list
+     FROM food_extras WHERE user_id = $1 AND log_date BETWEEN $2 AND $3 GROUP BY log_date`, [userId, from, to]);
   const diet = await currentDiet(userId);
   const mealsPerDay = diet?.meals?.length ?? 0;
   // Days before the diet was sent do not count as planned meals.
@@ -245,6 +303,7 @@ todayRouter.get('/summary', async (req, res) => {
       mealsPlanned,
       mealsDone: Math.min(mealsPlanned || Infinity, meals.find((x) => x.date === date)?.done ?? 0),
       mealPhotos: meals.find((x) => x.date === date)?.photos ?? [],
+      extras: (extras.find((x) => x.date === date)?.list ?? []).map((e) => ({ ...e, calories: Number(e.calories), protein: Number(e.protein) })),
     });
   }
   res.json({ days: out });

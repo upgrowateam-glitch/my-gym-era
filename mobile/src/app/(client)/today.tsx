@@ -2,6 +2,8 @@
 // rest) and the meals in time order. Tick each exercise and each meal as you
 // go; the trainer sees how much was followed. Days of the past week and
 // tomorrow can be opened too (ticking: the last 7 days only).
+// "I also ate…" adds food that was not in the plan (values worked out from the
+// typed name and amount); it counts in the day and the trainer sees it.
 
 import { useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
@@ -11,10 +13,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { ApiError } from '@/lib/api';
 import { useApi } from '@/lib/useApi';
-import { dayLabel, exerciseText, MAX_MEAL_PHOTOS, todayApi, todayKey, uploadMealPhoto, workouts, type Workout } from '@/lib/workouts';
-import { amountText, plansApi, scaled, servingsText, timeText, DEFAULT_MEAL_TIMES } from '@/lib/nutrition';
+import { dayLabel, exerciseText, MAX_MEAL_PHOTOS, todayApi, todayKey, uploadMealPhoto, workouts, type FoodExtra, type Workout } from '@/lib/workouts';
+import { amountText, mealOf, plansApi, scaled, servingsText, timeText, DEFAULT_MEAL_TIMES, type FoodMatch, type Meal } from '@/lib/nutrition';
 import { FoodPicture, mealsInTimeOrder } from '@/components/nutrition/NutritionUI';
 import { MealPhotoSheet, type MealPhotoChoice } from '@/components/nutrition/MealPhotoSheet';
+import { FoodExtraSheet } from '@/components/nutrition/FoodExtraSheet';
+import type { LookupAmount } from '@/components/nutrition/FoodLookup';
 import { ClientHeaderActions } from '@/components/notifications/NotificationBell';
 import { Notice, Page } from '@/components/ui/UI';
 import { Loading } from '@/components/staff/DashboardUI';
@@ -61,6 +65,61 @@ function DayScreen({ date, setDate, diet }: {
   const total = exercises.length + meals.length;
   const done = exDone + meals.filter((m) => doneMeals.has(m.value)).length;
   const pct = total ? Math.round((done / total) * 100) : 0;
+  const extras = d?.extras ?? [];
+  const extrasOf = (meal: string) => extras.filter((x) => x.meal === meal);
+  const extraKcal = Math.round(extras.reduce((n, x) => n + x.calories, 0));
+  // Extras for meals that are not in the diet plan (or when there is no plan).
+  const otherExtras = extras.filter((x) => !meals.some((m) => m.value === x.meal));
+
+  const [extraFor, setExtraFor] = useState<Meal | null>(null);
+  const [extraBusy, setExtraBusy] = useState(false);
+  const [extraError, setExtraError] = useState<string | null>(null);
+
+  async function addExtra(meal: Meal, match: FoodMatch, amount: LookupAmount) {
+    setExtraBusy(true); setExtraError(null);
+    try {
+      const r = await todayApi.addExtra({ date, meal, ref: match.ref, amount });
+      day.setData((cur) => (cur ? { ...cur, extras: r.extras } : cur));
+      setExtraFor(null);
+    } catch (e) {
+      setExtraError(e instanceof ApiError ? e.message : 'Could not add. Please try again.');
+    } finally { setExtraBusy(false); }
+  }
+
+  async function removeExtra(x: FoodExtra) {
+    setBusy(x.id); setError(null);
+    try {
+      const r = await todayApi.removeExtra(x.id);
+      day.setData((cur) => (cur ? { ...cur, extras: r.extras } : cur));
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Could not remove. Please try again.');
+    } finally { setBusy(null); }
+  }
+
+  const extraRow = (x: FoodExtra) => (
+    <View key={x.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 36, opacity: busy === x.id ? 0.5 : 1 }}>
+      <View style={{ width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: p.accent + '22' }}>
+        <Ionicons name="add" size={16} color={p.accent} />
+      </View>
+      <Text style={{ flex: 1, color: p.text, fontSize: 13.5 }} numberOfLines={2}>
+        {x.name} · <Text style={{ color: p.textSecondary }}>{x.amountLabel}</Text>
+      </Text>
+      <Text style={{ color: p.textSecondary, fontSize: 12.5 }}>{Math.round(x.calories)}</Text>
+      {canTick && (
+        <Pressable onPress={() => removeExtra(x)} hitSlop={8} accessibilityLabel={`Remove ${x.name}`}>
+          <Ionicons name="close-circle-outline" size={20} color={p.textSecondary} />
+        </Pressable>
+      )}
+    </View>
+  );
+  const alsoAte = (meal: Meal, label = 'I also ate…') => canTick && (
+    <Pressable onPress={() => { setExtraError(null); setExtraFor(meal); }} accessibilityRole="button" hitSlop={4}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', marginLeft: 36, paddingHorizontal: 10, paddingVertical: 5,
+        borderRadius: 999, borderWidth: 1, borderStyle: 'dashed', borderColor: p.accent + '88' }}>
+      <Ionicons name="add" size={15} color={p.accent} />
+      <Text style={{ color: p.accent, fontSize: 12.5, fontWeight: '800' }}>{label}</Text>
+    </Pressable>
+  );
 
   async function tickExercise(w: Workout, itemId: string, on: boolean) {
     setBusy(itemId); setError(null);
@@ -156,6 +215,9 @@ function DayScreen({ date, setDate, diet }: {
                   {total === 0 ? 'Nothing planned for this day.'
                     : `${exDone}/${exercises.length} exercises · ${meals.filter((m) => doneMeals.has(m.value)).length}/${meals.length} meals`}
                 </Text>
+                {extras.length > 0 && (
+                  <Text style={{ color: p.accent, fontSize: 12.5, fontWeight: '700' }}>+ {extraKcal} kcal extra food ({extras.length})</Text>
+                )}
                 {pct === 100 && total > 0 && <Text style={{ color: GREEN, fontWeight: '800', fontSize: 13 }}>All done — great job! 💪</Text>}
               </View>
             </View>
@@ -202,6 +264,8 @@ function DayScreen({ date, setDate, diet }: {
           ) : meals.map((m) => {
             const items = plan.items.filter((i) => i.meal === m.value);
             const kcal = Math.round(items.reduce((n, i) => n + i.calories * i.servings, 0));
+            const mine = extrasOf(m.value);
+            const mineKcal = Math.round(mine.reduce((n, x) => n + x.calories, 0));
             const ok = doneMeals.has(m.value);
             return (
               <Pressable key={m.value} disabled={!canTick || busy === m.value} onPress={() => (ok ? tickMeal(m.value, false) : setPhotoFor({ meal: m.value, label: m.label, adding: false }))}
@@ -212,7 +276,7 @@ function DayScreen({ date, setDate, diet }: {
                   <View style={{ flex: 1 }}>
                     <Text style={{ color: p.text, fontSize: 16, fontWeight: '800' }}>{m.label}</Text>
                     <Text style={{ color: p.accent, fontSize: 12.5, fontWeight: '700' }}>
-                      {timeText(plan.mealTimes[m.value] ?? DEFAULT_MEAL_TIMES[m.value])} · {kcal} kcal
+                      {timeText(plan.mealTimes[m.value] ?? DEFAULT_MEAL_TIMES[m.value])} · {kcal} kcal{mineKcal ? ` + ${mineKcal} extra` : ''}
                     </Text>
                   </View>
                   {ok && <Text style={{ color: GREEN, fontWeight: '800', fontSize: 12.5 }}>Eaten</Text>}
@@ -233,6 +297,8 @@ function DayScreen({ date, setDate, diet }: {
                     <Text style={{ color: p.textSecondary, fontSize: 12.5 }}>{scaled(i, i.servings).calories}</Text>
                   </View>
                 ))}
+                {mine.map(extraRow)}
+                {alsoAte(m.value)}
                 {ok && mealPhotos(m.value).length > 0 ? (
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginLeft: 36 }} contentContainerStyle={{ gap: 8 }}>
                     {mealPhotos(m.value).map((url, n) => (
@@ -244,8 +310,31 @@ function DayScreen({ date, setDate, diet }: {
               </Pressable>
             );
           })}
+
+          {/* Food eaten outside the planned meals (or with no plan yet) */}
+          {(otherExtras.length > 0 || canTick) && (
+            <View style={[st.card, { gap: 8 }]}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <Ionicons name="fast-food-outline" size={22} color={p.accent} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: p.text, fontSize: 16, fontWeight: '800' }}>{plan ? 'Other food' : 'Food you ate'}</Text>
+                  <Text style={{ color: p.textSecondary, fontSize: 12.5 }}>
+                    {otherExtras.length ? `${Math.round(otherExtras.reduce((n, x) => n + x.calories, 0))} kcal` : 'Snacks or meals not in your plan'}
+                  </Text>
+                </View>
+              </View>
+              {otherExtras.map((x) => (
+                <View key={x.id} style={{ gap: 2 }}>
+                  <Text style={{ color: p.textSecondary, fontSize: 11.5, fontWeight: '700', paddingLeft: 36 }}>{mealOf(x.meal as Meal).label}</Text>
+                  {extraRow(x)}
+                </View>
+              ))}
+              {alsoAte((meals.length ? 'evening_snack' : 'lunch') as Meal, 'Add food you ate')}
+            </View>
+          )}
         </>
       )}
+      <FoodExtraSheet p={p} meal={extraFor} busy={extraBusy} error={extraError} onClose={() => setExtraFor(null)} onAdd={addExtra} />
       <MealPhotoSheet p={p} mealLabel={photoFor?.label ?? null} adding={!!photoFor?.adding} onClose={() => setPhotoFor(null)}
         onChoose={(c) => { if (photoFor) void eatWithPhoto(photoFor.meal, c); }} />
     </Page>

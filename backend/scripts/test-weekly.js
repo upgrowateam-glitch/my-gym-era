@@ -162,6 +162,39 @@ async function run() {
     sum2.data?.days?.find((d) => d.date === today)?.mealPhotos?.filter((p) => p.meal === 'lunch').length === 3, sum2.data?.days?.find((d) => d.date === today));
   await api('PUT', '/api/today/meals', { token: user.token, body: { date: today, meal: 'lunch', done: false } });
 
+  // ── Nutrition auto-fill and "I also ate…" ────────────────────────────────
+  const look = await api('GET', '/api/nutrition/lookup?q=' + encodeURIComponent('chicken curry 150 g'), { token: user.token });
+  const curry = look.data?.results?.[0];
+  check('lookup "chicken curry 150 g" → Chicken curry, 150 g worked out',
+    look.status === 200 && /chicken curry/i.test(curry?.name) && curry?.suggested?.grams === 150 && curry.suggested.calories > 100, curry);
+  check('lookup guesses non-veg for chicken', curry?.dietType === 'non_veg', curry?.dietType);
+  const chap = await api('GET', '/api/nutrition/lookup?q=2%20chapati', { token: admin.token });
+  check('lookup "2 chapati" → 2 pieces', /chapati/i.test(chap.data?.results?.[0]?.name) && chap.data.results[0].suggested.amount.count === 2, chap.data?.results?.[0]?.suggested);
+  check('lookup with 1 letter → no results', (await api('GET', '/api/nutrition/lookup?q=a', { token: user.token })).data?.results?.length === 0);
+  const add = await api('POST', '/api/today/extras', { token: user.token, body: { date: today, meal: 'dinner', ref: curry.ref, amount: { grams: 150 } } });
+  const ex = add.data?.extras?.[0];
+  check('the user adds "chicken curry 150 g" to dinner', add.status === 201 && ex?.amountLabel === '150 g' && ex.calories === curry.suggested.calories, add.data);
+  const add2 = await api('POST', '/api/today/extras', { token: user.token, body: {
+    date: today, meal: 'dinner', ref: chap.data.results[0].ref, amount: chap.data.results[0].suggested.amount } });
+  check('the user adds 2 chapati with the suggested portion', add2.status === 201 && add2.data?.extras?.length === 2, add2.data);
+  check('values sent by the phone are ignored (server works them out)', (await api('POST', '/api/today/extras', { token: user.token, body: {
+    date: today, meal: 'dinner', ref: 'usda:nope', amount: { grams: 100 }, calories: 1 } })).status === 404);
+  check('a portion the food does not have → 400', (await api('POST', '/api/today/extras', { token: user.token, body: {
+    date: today, meal: 'dinner', ref: curry.ref, amount: { portion: '1 bucket' } } })).status === 400);
+  check('no amount → 400', (await api('POST', '/api/today/extras', { token: user.token, body: { date: today, meal: 'dinner', ref: curry.ref, amount: {} } })).status === 400);
+  check('the trainer cannot add food for the user → 403', (await api('POST', '/api/today/extras', { token: trainer.token, body: {
+    date: today, meal: 'dinner', ref: curry.ref, amount: { grams: 100 } } })).status === 403);
+  check('adding 30 days ago → 400', (await api('POST', '/api/today/extras', { token: user.token, body: {
+    date: addDays(today, -30), meal: 'dinner', ref: curry.ref, amount: { grams: 100 } } })).status === 400);
+  const tDay = await api('GET', `/api/today?userId=${user.id}&date=${today}`, { token: trainer.token });
+  check("the trainer sees the extras on the user's day", tDay.data?.extras?.length === 2, tDay.data?.extras);
+  const sum3 = await api('GET', `/api/today/summary?userId=${user.id}&days=7`, { token: trainer.token });
+  check('the weekly summary lists the extras', sum3.data?.days?.find((d) => d.date === today)?.extras?.length === 2, sum3.data?.days?.find((d) => d.date === today));
+  check('another trainer cannot see them → 403', (await api('GET', `/api/today?userId=${user.id}&date=${today}`, { token: otherTrainer.token })).status === 403);
+  check("the trainer cannot remove the user's extra → 404", (await api('DELETE', `/api/today/extras/${ex.id}`, { token: trainer.token })).status === 404);
+  const del = await api('DELETE', `/api/today/extras/${ex.id}`, { token: user.token });
+  check('the user removes an extra', del.status === 200 && del.data?.extras?.length === 1, del.data);
+
   const untick = await api('PUT', '/api/today/meals', { token: user.token, body: { date: today, meal: 'breakfast', done: false } });
   check('the user can untick', untick.data?.mealsDone?.length === 0, untick.data);
 }

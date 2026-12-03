@@ -1,5 +1,7 @@
 // Add or edit a food (Super Admin / Admins). /food-form or /food-form?id=<food>
 // Values are for ONE serving: calories, protein, carbohydrates and fat.
+// "Fill in automatically": type the food name (and amount) and pick a match —
+// the serving size and values are filled in from the free food lists.
 
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -11,12 +13,13 @@ import { ApiError } from '@/lib/api';
 import { useApi } from '@/lib/useApi';
 import { confirm } from '@/lib/confirm';
 import { uploadFile } from '@/lib/workouts';
-import { FOOD_DIETS, foodCache, foodsApi, round1, type Food, type FoodCategory, type FoodDiet } from '@/lib/nutrition';
+import { FOOD_DIETS, foodCache, foodsApi, round1, type Food, type FoodCategory, type FoodDiet, type FoodMatch } from '@/lib/nutrition';
 import { RequireRole } from '@/components/RequireRole';
 import { BackPage } from '@/components/staff/BackPage';
 import { Button, Card, Chips, Field, Notice } from '@/components/ui/UI';
 import { Loading } from '@/components/staff/DashboardUI';
 import { FoodPicture, MacroChips } from '@/components/nutrition/NutritionUI';
+import { FoodLookup, type LookupValues } from '@/components/nutrition/FoodLookup';
 import { SUPER as p } from '@/theme/palettes';
 
 export default function FoodFormRoute() {
@@ -70,6 +73,7 @@ function FoodForm({ categories, food }: { categories: FoodCategory[]; food: Food
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [filledFrom, setFilledFrom] = useState<string | null>(null);
 
   if (categories.length === 0) {
     return (
@@ -83,6 +87,17 @@ function FoodForm({ categories, food }: { categories: FoodCategory[]; food: Food
   const nums = { calories: toNum(calories), protein: toNum(protein), carbs: toNum(carbs), fat: toNum(fat) };
   const macroKcal = Math.round(nums.protein * 4 + nums.carbs * 4 + nums.fat * 9);
   const filled = [calories, protein, carbs, fat].every((t) => t.trim() !== '' && Number.isFinite(toNum(t)));
+
+  /** A match was picked: fill the serving size and values (the admin can still change them). */
+  function fillFrom(m: FoodMatch, v: LookupValues) {
+    const withGrams = v.grams && !/\d\s*g$/.test(v.label) ? `${v.label} (${v.grams} g)` : v.label;
+    if (!name.trim()) setName(m.name.slice(0, 100));
+    setServing((withGrams.length <= 60 ? withGrams : `${v.grams} g`).slice(0, 60));
+    setCalories(String(v.calories)); setProtein(String(v.protein)); setCarbs(String(v.carbs)); setFat(String(v.fat));
+    if (diet === 'none' && m.dietType) setDiet(m.dietType);
+    setFilledFrom(`Filled in from "${m.name}" (${m.source === 'USDA' ? 'USDA FoodData Central' : 'ShamFit food list'}). Please check the values.`);
+    setError(null);
+  }
 
   async function pickPhoto() {
     setError(null);
@@ -170,6 +185,18 @@ function FoodForm({ categories, food }: { categories: FoodCategory[]; food: Food
           </View>
         </View>
       </Pressable>
+
+      <Card p={p} style={{ gap: 10 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Ionicons name="sparkles-outline" size={18} color={p.accent} />
+          <Text style={{ color: p.text, fontSize: 15.5, fontWeight: '800', flex: 1 }}>Fill in automatically</Text>
+        </View>
+        <Text style={{ color: p.textSecondary, fontSize: 12.5 }}>
+          Type the food and amount (e.g. &quot;chicken curry 150 g&quot;, &quot;1 chapati&quot;) and pick a match — calories, protein, carbs and fat are filled in below.
+        </Text>
+        <FoodLookup p={p} confirmLabel="Use these values" onConfirm={(m, _a, v) => fillFrom(m, v)} />
+        {filledFrom && <Notice kind="success" text={filledFrom} />}
+      </Card>
 
       <Card p={p} style={{ gap: 14 }}>
         <Field p={p} label="Food name" icon="nutrition-outline" value={name} onChangeText={setName} placeholder="e.g. Upma" maxLength={100} />

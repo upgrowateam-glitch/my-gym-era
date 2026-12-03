@@ -234,7 +234,17 @@ export interface DaySummary {
   date: string; exercisesPlanned: number; exercisesDone: number; mealsPlanned: number; mealsDone: number;
   /** Photos of eaten meals that day. */
   mealPhotos?: { meal: string; photoUrl: string }[];
+  /** Food eaten that was not in the diet plan ("I also ate…"). */
+  extras?: { meal: string; name: string; amountLabel: string; calories: number; protein: number }[];
 }
+
+/** Food the user ate that is not in their diet plan; values worked out on the server. */
+export interface FoodExtra {
+  id: string; meal: string; name: string; amountLabel: string; grams: number | null;
+  calories: number; protein: number; carbs: number; fat: number; createdAt: string;
+}
+/** How much was eaten: grams, a portion of the food (e.g. 2 × "1 piece"), or servings of a ShamFit food. */
+export type EatenAmount = { grams: number } | { portion: string; count: number } | { servings: number };
 
 export const weeklyApi = {
   of: (userId: string) => api.get<{ current: WeeklyPlan | null; history: WeeklyPlan[] }>('/api/weekly-plans', { userId }),
@@ -254,10 +264,20 @@ export const weeklyApi = {
 
 export const todayApi = {
   day: (userId: string, date: string) =>
-    api.get<{ date: string; workouts: Workout[]; mealsDone: MealDone[] }>('/api/today', { userId, date }),
+    api.get<{ date: string; workouts: Workout[]; mealsDone: MealDone[]; extras?: FoodExtra[] }>('/api/today', { userId, date }),
   /** photoUrls: photos of what was eaten, added to any already saved (optional). */
   tickMeal: async (date: string, meal: string, done: boolean, photoUrls?: string[]) => {
     const res = await api.put<{ date: string; mealsDone: MealDone[] }>('/api/today/meals', { date, meal, done, ...(photoUrls?.length ? { photoUrls } : {}) });
+    invalidateApiCache('today:');
+    return res;
+  },
+  addExtra: async (body: { date: string; meal: string; ref: string; amount: EatenAmount }) => {
+    const res = await api.post<{ date: string; extras: FoodExtra[] }>('/api/today/extras', body);
+    invalidateApiCache('today:');
+    return res;
+  },
+  removeExtra: async (id: string) => {
+    const res = await api.delete<{ ok: true; date: string; extras: FoodExtra[] }>(`/api/today/extras/${id}`);
     invalidateApiCache('today:');
     return res;
   },

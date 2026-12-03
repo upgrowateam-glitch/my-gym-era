@@ -185,6 +185,50 @@ export const foodsApi = {
   },
 };
 
+/** One match from the free nutrition lookup (ShamFit library or the offline USDA list). */
+export interface FoodMatch {
+  ref: string;
+  source: 'ShamFit' | 'USDA';
+  name: string;
+  category: string;
+  /** Values per 100 g (null when the weight of a serving is unknown). */
+  per100g: Macros | null;
+  perServing: (Macros & { servingSize: string }) | null;
+  portions: { label: string; grams: number | null }[];
+  dietType: FoodDiet | null;
+  /** The amount the typed text asked for ("150 g", "2 chapati"), worked out. */
+  suggested: { amount: { grams?: number; portion?: string; count?: number; servings?: number }; grams?: number | null; label?: string } & Partial<Macros>;
+}
+
+/** Free name search: "chicken curry 150 g" → matches with calories, protein, carbs and fat. */
+export const lookupApi = {
+  search: (q: string) => api.get<{ results: FoodMatch[] }>('/api/nutrition/lookup', { q }).then((r) => r.results),
+};
+
+/** Values for an amount of a match, worked out on the phone for the preview (the server works them out again on save). */
+export function matchValues(m: FoodMatch, amount: { grams?: number; portion?: string; count?: number; servings?: number }):
+  (Macros & { grams: number | null; label: string }) | null {
+  let grams: number | null = null; let label = '';
+  if (amount.grams && amount.grams > 0) { grams = amount.grams; label = `${round1(grams)} g`; }
+  else if (amount.portion) {
+    const p = m.portions.find((x) => x.label === amount.portion);
+    if (!p) return null;
+    const count = amount.count && amount.count > 0 ? amount.count : 1;
+    label = count === 1 ? p.label : `${round1(count)} × ${p.label}`;
+    if (p.grams) grams = p.grams * count;
+    else if (m.perServing) return { ...scaledServing(m.perServing, count), grams: null, label };
+  } else if (amount.servings && m.perServing) {
+    return { ...scaledServing(m.perServing, amount.servings), grams: null, label: `${round1(amount.servings)} × ${m.perServing.servingSize}` };
+  }
+  if (!grams || !m.per100g) return null;
+  const x = grams / 100;
+  return { grams: round1(grams), label, calories: Math.round(m.per100g.calories * x), protein: round1(m.per100g.protein * x),
+    carbs: round1(m.per100g.carbs * x), fat: round1(m.per100g.fat * x) };
+}
+const scaledServing = (s: Macros, n: number): Macros => ({
+  calories: Math.round(s.calories * n), protein: round1(s.protein * n), carbs: round1(s.carbs * n), fat: round1(s.fat * n),
+});
+
 export const plansApi = {
   of: (userId: string) => api.get<{ current: NutritionPlan | null; history: NutritionPlan[] }>('/api/nutrition/plans', { userId }),
   get: (id: string) => api.get<{ plan: NutritionPlan }>(`/api/nutrition/plans/${id}`).then((r) => r.plan),

@@ -29,6 +29,7 @@ import * as v from '../validate.js';
 import { config } from '../config.js';
 import { removeIfUnused } from '../uploadCleanup.js';
 import { readFileSync } from 'node:fs';
+import { defaultAmount, parseFoodText, resolveAmount, searchFoods } from '../foodLookup.js';
 
 // Starter food photos are stored as "/uploads/..." paths: add this server's address.
 const baseOf = (req) => config.publicBaseUrl ?? `${req.protocol}://${req.get('host')}`;
@@ -233,6 +234,36 @@ nutritionRouter.delete('/foods/:id', requireRole('admin'), async (req, res) => {
   if (!rows[0]) throw notFound('Food not found.', 'food_not_found');
   await removeIfUnused(rows[0].image_url); // free the uploaded photo's disk space
   res.json({ ok: true });
+});
+
+// ── Nutrition auto-fill (free: own library + offline USDA list) ─────────────
+
+/** ShamFit's food library in the shape foodLookup.js expects. */
+export async function libraryFoods() {
+  const { rows } = await query(
+    `SELECT f.id, f.name, f.serving_size, f.calories, f.protein_g, f.carbs_g, f.fat_g, fc.name AS category_name
+     FROM foods f JOIN food_categories fc ON fc.id = f.category_id`);
+  return rows.map((r) => ({ ...r, servingGrams: servingAmountOf(r.serving_size)?.value ?? null }));
+}
+
+const NON_VEG = /\b(chicken|mutton|lamb|beef|pork|fish|prawns?|shrimps?|crab|lobster|meat|turkey|duck|salmon|tuna|sardines?|mackerel|bacon|ham|sausages?|keema|goat|veal|squid|octopus|anchov)/i;
+/** A first guess at the diet type from a food's name (the admin can change it). */
+function guessDietType(name) {
+  if (NON_VEG.test(name)) return 'non_veg';
+  if (/\beggs?\b|omelet|omelette/i.test(name)) return 'egg';
+  return null;
+}
+
+// "chicken curry 150 g" → best matches with portions and a suggested amount.
+nutritionRouter.get('/lookup', async (req, res) => {
+  const text = v.string(req.query.q ?? '', 'q', { max: 100 }).trim();
+  if (text.length < 2) return res.json({ parsed: null, results: [] });
+  const parsed = parseFoodText(text);
+  const results = searchFoods(parsed.query, await libraryFoods(), 8).map((item) => {
+    const amount = defaultAmount(item, parsed);
+    return { ...item, dietType: guessDietType(item.name), suggested: { amount, ...resolveAmount(item, amount) } };
+  });
+  res.json({ parsed, results });
 });
 
 // ── Plans ───────────────────────────────────────────────────────────────────
