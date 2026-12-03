@@ -39,6 +39,9 @@ export interface PlanItem {
   fat: number;
   /** The food's current photo (null if none / food deleted). */
   imageUrl?: string | null;
+  /** Given as an amount (e.g. 100 g) instead of servings; servings are worked out from it. */
+  amount?: number | null;
+  amountUnit?: AmountUnit | null;
 }
 
 export interface Macros { calories: number; protein: number; carbs: number; fat: number }
@@ -94,6 +97,24 @@ export const MACRO_COLORS = { protein: '#60A5FA', carbs: '#FBBF24', fat: '#F472B
 export const round1 = (n: number) => Math.round(n * 10) / 10;
 /** "1.5" / "2" / "0.25" */
 export const servingsText = (n: number) => String(round1(n * 100) / 100).replace(/\.0$/, '');
+
+export type AmountUnit = 'g' | 'ml';
+
+/** Grams / ml in one serving, read from its text: "1 bowl (200 g)" → { value: 200, unit: 'g' } (same rule as the server). */
+export function servingAmountOf(servingSize: string): { value: number; unit: AmountUnit } | null {
+  const all = [...String(servingSize ?? '').matchAll(/(\d+(?:\.\d+)?)\s*(g|gm|gms|grams?|ml)\b/gi)];
+  const last = all[all.length - 1];
+  if (!last) return null;
+  const value = Number(last[1]);
+  if (!(value > 0)) return null;
+  return { value, unit: last[2].toLowerCase() === 'ml' ? 'ml' : 'g' };
+}
+
+/** How much of an item: "100 g" when given in grams / ml, else "1.5 × 1 cup (158 g)". */
+export function amountText(item: { amount?: number | null; amountUnit?: AmountUnit | null; servings: number; servingSize: string }) {
+  if (item.amount && item.amountUnit) return `${String(item.amount).replace(/\.0$/, '')} ${item.amountUnit}`;
+  return `${servingsText(item.servings)} × ${item.servingSize}`;
+}
 
 /** Values for `servings` servings of an item/food. */
 export function scaled(x: Macros, servings: number): Macros {
@@ -167,7 +188,7 @@ export const foodsApi = {
 export const plansApi = {
   of: (userId: string) => api.get<{ current: NutritionPlan | null; history: NutritionPlan[] }>('/api/nutrition/plans', { userId }),
   get: (id: string) => api.get<{ plan: NutritionPlan }>(`/api/nutrition/plans/${id}`).then((r) => r.plan),
-  send: async (body: { userId: string; title: string; note: string; mealTimes: Partial<Record<Meal, string>>; items: { foodId: string; meal: Meal; servings: number; note: string }[] }) => {
+  send: async (body: { userId: string; title: string; note: string; mealTimes: Partial<Record<Meal, string>>; items: { foodId: string; meal: Meal; servings?: number; amount?: { value: number; unit: AmountUnit }; note: string }[] }) => {
     const res = await api.post<{ plan: NutritionPlan }>('/api/nutrition/plans', body).then((r) => r.plan);
     invalidateApiCache('nutrition-plans:');
     invalidateApiCache('today:');

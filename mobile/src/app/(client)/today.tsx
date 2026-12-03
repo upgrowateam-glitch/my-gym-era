@@ -12,7 +12,7 @@ import { router } from 'expo-router';
 import { ApiError } from '@/lib/api';
 import { useApi } from '@/lib/useApi';
 import { dayLabel, exerciseText, MAX_MEAL_PHOTOS, todayApi, todayKey, uploadMealPhoto, workouts, type Workout } from '@/lib/workouts';
-import { plansApi, scaled, servingsText, timeText, DEFAULT_MEAL_TIMES } from '@/lib/nutrition';
+import { amountText, plansApi, scaled, servingsText, timeText, DEFAULT_MEAL_TIMES } from '@/lib/nutrition';
 import { FoodPicture, mealsInTimeOrder } from '@/components/nutrition/NutritionUI';
 import { MealPhotoSheet, type MealPhotoChoice } from '@/components/nutrition/MealPhotoSheet';
 import { ClientHeaderActions } from '@/components/notifications/NotificationBell';
@@ -228,7 +228,7 @@ function DayScreen({ date, setDate, diet }: {
                   <View key={i.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 36 }}>
                     <FoodPicture p={p} name={i.name} imageUrl={i.imageUrl} size={30} />
                     <Text style={{ flex: 1, color: p.textSecondary, fontSize: 13.5 }} numberOfLines={1}>
-                      {servingsText(i.servings)} × {i.name} ({i.servingSize})
+                      {i.amount && i.amountUnit ? `${i.name} · ${amountText(i)}` : `${servingsText(i.servings)} × ${i.name} (${i.servingSize})`}
                     </Text>
                     <Text style={{ color: p.textSecondary, fontSize: 12.5 }}>{scaled(i, i.servings).calories}</Text>
                   </View>

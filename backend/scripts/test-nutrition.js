@@ -143,6 +143,25 @@ async function run() {
   check('a new plan becomes current; the old one moves to history',
     now.data?.current?.id === second.data?.plan?.id && now.data.history[0]?.id === sent.data.plan.id, now.data);
 
+  // ── Amounts in grams / ml ─────────────────────────────────────────────────
+  console.log('Amounts in grams');
+  // Upma is "1 cup (200 g)", 230 kcal, 6.5 g protein per cup.
+  const grams = await api('POST', '/api/nutrition/plans', { token: trainer.token, body: {
+    userId: user.id, title: `${TAG} grams`, items: [
+      { foodId, meal: 'lunch', amount: { value: 100, unit: 'g' } },
+      { foodId, meal: 'dinner', amount: { value: 75, unit: 'g' } },
+    ] } });
+  const g100 = grams.data?.plan?.items?.find((i) => i.meal === 'lunch');
+  check('100 g of a 200 g serving = 0.5 servings', grams.status === 201 && g100?.servings === 0.5 && g100.amount === 100 && g100.amountUnit === 'g', grams.data);
+  check('75 g (not a quarter step) is allowed = 0.375 servings', grams.data?.plan?.items?.find((i) => i.meal === 'dinner')?.servings === 0.375);
+  // 0.5×230 + 0.375×230 = 201.25 → 201 kcal; protein 0.875×6.5 = 5.7
+  check('totals use the grams eaten', grams.data?.plan?.totals?.calories === 201 && grams.data.plan.totals.protein === 5.7, grams.data?.plan?.totals);
+  check('ml for a food measured in grams → 400', (await api('POST', '/api/nutrition/plans', { token: trainer.token, body: {
+    userId: user.id, title: 'x', items: [{ foodId, meal: 'lunch', amount: { value: 100, unit: 'ml' } }] } })).data?.code === 'amount_unit_mismatch');
+  check('a silly amount (0 g) → 400', (await api('POST', '/api/nutrition/plans', { token: trainer.token, body: {
+    userId: user.id, title: 'x', items: [{ foodId, meal: 'lunch', amount: { value: 0, unit: 'g' } }] } })).status === 400);
+  await api('DELETE', `/api/nutrition/plans/${grams.data.plan.id}`, { token: trainer.token });
+
   // ── Deleting ──────────────────────────────────────────────────────────────
   console.log('Deleting');
   check('Admin deletes the food', (await api('DELETE', `/api/nutrition/foods/${foodId}`, { token: admin.token })).status === 200);

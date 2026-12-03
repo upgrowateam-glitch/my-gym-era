@@ -12,7 +12,8 @@
 //   DELETE /api/nutrition/foods/:id               (admin) plans already sent keep their copy
 //
 // Nutrition plans (the newest one is the user's current plan):
-//   POST   /api/nutrition/plans  { userId, title, note, mealTimes: { breakfast: "08:00", … }, items: [{ foodId, meal, servings, note }] }
+//   POST   /api/nutrition/plans  { userId, title, note, mealTimes: { breakfast: "08:00", … }, items: [{ foodId, meal, servings, note, amount? }] }
+//          amount: { value, unit: 'g' | 'ml' } — e.g. 100 g of a "1 bowl (200 g)" food = 0.5 servings (worked out here)
 //          trainer → only their assigned users; Admin (with "View all users") / Super Admin → any user
 //   GET    /api/nutrition/plans?userId=<id>|me   { current, history }  the user or staff who may see them
 //   GET    /api/nutrition/plans/:id
@@ -253,12 +254,22 @@ async function accessTo(req, userId) {
   return 'staff';
 }
 
+/** Grams / ml in one serving, read from its text: "1 bowl (200 g)" → { value: 200, unit: 'g' }. */
+export function servingAmountOf(servingSize) {
+  const all = [...String(servingSize ?? '').matchAll(/(\d+(?:\.\d+)?)\s*(g|gm|gms|grams?|ml)\b/gi)];
+  const last = all[all.length - 1];
+  if (!last) return null;
+  const value = Number(last[1]);
+  if (!(value > 0)) return null;
+  return { value, unit: last[2].toLowerCase() === 'ml' ? 'ml' : 'g' };
+}
+
 const PLAN_SELECT = `
   SELECT p.id, p.user_id, p.title, p.note, p.created_at, p.sent_by, p.meal_times, s.display_name AS sent_by_name,
          COALESCE(json_agg(json_build_object(
            'id', i.id, 'foodId', i.food_id, 'meal', i.meal, 'position', i.position, 'servings', i.servings, 'note', i.note,
            'name', i.food_name, 'servingSize', i.serving_size, 'calories', i.calories, 'protein', i.protein_g,
-           'carbs', i.carbs_g, 'fat', i.fat_g, 'imageUrl', fd.image_url
+           'carbs', i.carbs_g, 'fat', i.fat_g, 'imageUrl', fd.image_url, 'amount', i.amount, 'amountUnit', i.amount_unit
          ) ORDER BY i.position) FILTER (WHERE i.id IS NOT NULL), '[]') AS items
   FROM nutrition_plans p
   LEFT JOIN users s ON s.id = p.sent_by
@@ -267,7 +278,7 @@ const PLAN_SELECT = `
 
 function toPlan(r, base) {
   const items = r.items.map((i) => ({
-    ...i, imageUrl: fullUrl(i.imageUrl, base), servings: Number(i.servings), calories: Number(i.calories), protein: Number(i.protein), carbs: Number(i.carbs), fat: Number(i.fat),
+    ...i, imageUrl: fullUrl(i.imageUrl, base), servings: Number(i.servings), amount: i.amount === null ? null : Number(i.amount), calories: Number(i.calories), protein: Number(i.protein), carbs: Number(i.carbs), fat: Number(i.fat),
   }));
   const sum = (k) => round1(items.reduce((n, i) => n + i[k] * i.servings, 0));
   return {
@@ -324,12 +335,24 @@ nutritionRouter.post('/plans', staffOnly, async (req, res) => {
   if (b.items.length > 60) throw badRequest('A plan can have up to 60 foods.', 'too_many_items');
   const items = b.items.map((it, i) => {
     v.jsonObject(it, `items[${i}]`);
-    const servings = v.number(it.servings, 'Servings', { min: 0.25, max: 20 });
-    if (Math.round(servings * 4) !== servings * 4) throw badRequest('Servings go in steps of 1/4 (0.25).', 'invalid_servings');
+    let amount = null;
+    if (it.amount !== undefined && it.amount !== null) {
+      v.jsonObject(it.amount, 'amount');
+      amount = {
+        value: v.number(it.amount.value, 'Amount', { min: 1, max: 5000 }),
+        unit: v.oneOf(it.amount.unit, 'amount unit', ['g', 'ml']),
+      };
+    }
+    let servings = null;
+    if (!amount) {
+      servings = v.number(it.servings, 'Servings', { min: 0.25, max: 20 });
+      if (Math.round(servings * 4) !== servings * 4) throw badRequest('Servings go in steps of 1/4 (0.25).', 'invalid_servings');
+    }
     return {
       foodId: v.string(it.foodId, 'foodId', { max: 128, allowEmpty: false }),
       meal: v.oneOf(it.meal, 'meal', MEALS),
       servings,
+      amount,
       note: it.note === undefined || it.note === null ? '' : v.string(it.note, 'Food note', { max: 200 }),
     };
   });
@@ -337,6 +360,17 @@ nutritionRouter.post('/plans', staffOnly, async (req, res) => {
     'SELECT id, name, serving_size, calories, protein_g, carbs_g, fat_g FROM foods WHERE id = ANY($1)', [items.map((i) => i.foodId)]);
   const foods = new Map(foodRows.map((r) => [r.id, r]));
   if (items.some((i) => !foods.has(i.foodId))) throw badRequest('One of the foods no longer exists.', 'invalid_food');
+  // Amounts in grams / ml → servings, from the food's serving size ("1 bowl (200 g)").
+  for (const it of items) {
+    if (!it.amount) continue;
+    const f = foods.get(it.foodId);
+    const per = servingAmountOf(f.serving_size);
+    if (!per || per.unit !== it.amount.unit) {
+      throw badRequest(`"${f.name}" is measured as "${f.serving_size}", so it cannot be given in ${it.amount.unit}. Use servings instead.`, 'amount_unit_mismatch');
+    }
+    it.servings = Math.round((it.amount.value / per.value) * 10000) / 10000;
+    if (it.servings > 20) throw badRequest(`That is more than 20 servings of "${f.name}".`, 'invalid_servings');
+  }
 
   // Meal times (optional): { breakfast: "08:00", … } in 24-hour HH:MM.
   const mealTimes = {};
@@ -362,8 +396,9 @@ nutritionRouter.post('/plans', staffOnly, async (req, res) => {
       const f = foods.get(it.foodId);
       await client.query(
         `INSERT INTO nutrition_plan_items (plan_id, food_id, meal, position, servings, note, food_name, serving_size,
-           calories, protein_g, carbs_g, fat_g) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-        [rows[0].id, f.id, it.meal, i, it.servings, it.note, f.name, f.serving_size, f.calories, f.protein_g, f.carbs_g, f.fat_g]);
+           calories, protein_g, carbs_g, fat_g, amount, amount_unit) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+        [rows[0].id, f.id, it.meal, i, it.servings, it.note, f.name, f.serving_size, f.calories, f.protein_g, f.carbs_g, f.fat_g,
+          it.amount?.value ?? null, it.amount?.unit ?? null]);
     }
     return rows[0].id;
   });

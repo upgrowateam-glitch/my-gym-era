@@ -6,7 +6,7 @@ import { Pressable, Text, View, type ViewStyle } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  DEFAULT_MEAL_TIMES, MACRO_COLORS, MEALS, dietOf, scaled, servingsText, timeText, type Food, type Macros, type Meal, type NutritionPlan, type PlanItem,
+  DEFAULT_MEAL_TIMES, MACRO_COLORS, MEALS, amountText, dietOf, scaled, servingsText, timeText, type Food, type Macros, type Meal, type NutritionPlan, type PlanItem,
 } from '@/lib/nutrition';
 import type { Palette } from '@/components/ui/UI';
 import { foodEmoji } from '@/lib/foodPictures';
@@ -114,12 +114,14 @@ export function PlanItemRow({ p, item }: { p: Palette; item: PlanItem }) {
       <View style={{ alignItems: 'center', gap: 4 }}>
         <FoodPicture p={p} name={item.name} imageUrl={item.imageUrl} size={40} />
         <View style={{ minWidth: 40, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 8, backgroundColor: p.accent + '22', alignItems: 'center' }}>
-          <Text style={{ color: p.accent, fontWeight: '800', fontSize: 12.5 }}>×{servingsText(item.servings)}</Text>
+          <Text style={{ color: p.accent, fontWeight: '800', fontSize: 12.5 }}>{item.amount && item.amountUnit ? amountText(item) : `×${servingsText(item.servings)}`}</Text>
         </View>
       </View>
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <Text style={{ color: p.text, fontSize: 15, fontWeight: '700' }}>{item.name}</Text>
-        <Text style={{ color: p.textSecondary, fontSize: 12.5 }}>{servingsText(item.servings)} × {item.servingSize}</Text>
+        <Text style={{ color: p.textSecondary, fontSize: 12.5 }}>
+          {item.amount && item.amountUnit ? `${amountText(item)} (1 serving = ${item.servingSize})` : amountText(item)}
+        </Text>
         {item.note ? <Text style={{ color: p.accent, fontSize: 12.5, fontWeight: '600' }}>{item.note}</Text> : null}
         <MacroChips m={m} small />
       </View>

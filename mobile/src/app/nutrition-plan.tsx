@@ -13,7 +13,7 @@ import { api, ApiError } from '@/lib/api';
 import { useApi } from '@/lib/useApi';
 import type { User } from '@/lib/types';
 import { getFitnessOf, labelOf, DIET_TYPES } from '@/lib/fitness';
-import { DEFAULT_MEAL_TIMES, MEALS, foodsApi, plansApi, scaled, servingsText, timeText, totalOf, type Food, type Meal } from '@/lib/nutrition';
+import { DEFAULT_MEAL_TIMES, MEALS, foodsApi, plansApi, scaled, servingAmountOf, servingsText, timeText, totalOf, type Food, type Meal } from '@/lib/nutrition';
 import { RequireRole } from '@/components/RequireRole';
 import { BackPage } from '@/components/staff/BackPage';
 import { FoodPicker } from '@/components/nutrition/FoodPicker';
@@ -80,7 +80,8 @@ function UserPicker({ users, onPick }: { users: User[]; onPick: (id: string) => 
   );
 }
 
-interface Line { key: string; food: Food; meal: Meal; servings: number; note: string }
+/** amount: given in grams / ml (servings then = amount ÷ grams per serving); null = in servings. */
+interface Line { key: string; food: Food; meal: Meal; servings: number; amount: number | null; note: string }
 let nextKey = 1;
 const MAIN_MEALS: Meal[] = ['breakfast', 'mid_morning', 'lunch', 'evening_snack', 'dinner'];
 
@@ -104,7 +105,7 @@ function BuilderForm({ user, foods, current, fitness, onChangeUser }: {
   const byId = new Map(foods.map((f) => [f.id, f]));
   const [lines, setLines] = useState<Line[]>(() => (current?.items ?? [])
     .filter((i) => i.foodId && byId.has(i.foodId))
-    .map((i) => ({ key: `k${nextKey++}`, food: byId.get(i.foodId!)!, meal: i.meal, servings: i.servings, note: i.note })));
+    .map((i) => ({ key: `k${nextKey++}`, food: byId.get(i.foodId!)!, meal: i.meal, servings: i.servings, amount: i.amount ?? null, note: i.note })));
   const skipped = (current?.items.length ?? 0) - lines.length;
   const [extraMeals, setExtraMeals] = useState<Meal[]>(() => [...new Set((current?.items ?? []).map((i) => i.meal))].filter((m) => !MAIN_MEALS.includes(m)));
   const [title, setTitle] = useState(current?.title ?? 'Nutrition plan');
@@ -129,7 +130,12 @@ function BuilderForm({ user, foods, current, fitness, onChangeUser }: {
         userId: user.uid, title: title.trim(), note: note.trim(),
         // Times only for the meals in the plan.
         mealTimes: Object.fromEntries([...new Set(lines.map((l) => l.meal))].map((m) => [m, mealTimes[m]])),
-        items: lines.map((l) => ({ foodId: l.food.id, meal: l.meal, servings: l.servings, note: l.note.trim() })),
+        items: lines.map((l) => {
+          const per = servingAmountOf(l.food.servingSize);
+          return l.amount && per
+            ? { foodId: l.food.id, meal: l.meal, amount: { value: l.amount, unit: per.unit }, note: l.note.trim() }
+            : { foodId: l.food.id, meal: l.meal, servings: l.servings, note: l.note.trim() };
+        }),
       });
       router.replace(`/nutrition/${plan.id}`);
     } catch (e) {
@@ -197,10 +203,7 @@ function BuilderForm({ user, foods, current, fitness, onChangeUser }: {
                       <Ionicons name="close-circle" size={22} color="#EF5350" />
                     </Pressable>
                   </View>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                    <Stepper value={l.servings} onChange={(v) => update(l.key, { servings: v })} />
-                    <Text style={{ color: p.textSecondary, fontSize: 12.5, flex: 1, minWidth: 120 }}>× {l.food.servingSize}</Text>
-                  </View>
+                  <AmountEditor line={l} onChange={(patch) => update(l.key, patch)} />
                   <MacroChips m={m} small />
                   <TextInput value={l.note} onChangeText={(t) => update(l.key, { note: t })} maxLength={200} selectionColor={p.accent}
                     placeholder="Note (optional), e.g. without sugar" placeholderTextColor={p.textSecondary + '99'}
@@ -234,8 +237,78 @@ function BuilderForm({ user, foods, current, fitness, onChangeUser }: {
       <FoodPicker p={p} visible={!!picking} foods={foods}
         title={`Add to ${MEALS.find((m) => m.value === picking)?.label ?? ''}`}
         addedIds={lines.filter((l) => l.meal === picking).map((l) => l.food.id)}
-        onAdd={(f) => picking && setLines((cur) => [...cur, { key: `k${nextKey++}`, food: f, meal: picking, servings: 1, note: '' }])}
+        onAdd={(f) => picking && setLines((cur) => [...cur, { key: `k${nextKey++}`, food: f, meal: picking, servings: 1, amount: null, note: '' }])}
         onClose={() => setPicking(null)} />
+    </View>
+  );
+}
+
+/**
+ * How much of a food: in servings (− / + steppers) or, when the food's serving
+ * has a weight ("1 bowl (200 g)"), in grams / ml — e.g. 100 g = 0.5 serving.
+ */
+function AmountEditor({ line, onChange }: { line: Line; onChange: (patch: Partial<Line>) => void }) {
+  const per = servingAmountOf(line.food.servingSize);
+  const inUnits = line.amount !== null && !!per;
+  const [draft, setDraft] = useState(line.amount !== null ? String(line.amount) : '');
+  const setAmount = (value: number) => {
+    if (!per) return;
+    const v = Math.min(5000, Math.max(1, Math.round(value * 10) / 10));
+    setDraft(String(v));
+    onChange({ amount: v, servings: v / per.value });
+  };
+  return (
+    <View style={{ gap: 8 }}>
+      {per && (
+        <View style={{ flexDirection: 'row', gap: 6 }}>
+          {([['servings', 'Servings'], ['units', per.unit === 'ml' ? 'ml' : 'Grams']] as const).map(([mode, label]) => {
+            const on = mode === 'units' ? inUnits : !inUnits;
+            return (
+              <Pressable key={mode} accessibilityRole="button" accessibilityState={{ selected: on }}
+                onPress={() => {
+                  if (mode === 'units' && !inUnits) setAmount(Math.round(line.servings * per.value));
+                  if (mode === 'servings' && inUnits) onChange({ amount: null, servings: Math.min(20, Math.max(0.25, Math.round(line.servings * 4) / 4)) });
+                }}
+                style={{ paddingHorizontal: 12, paddingVertical: 5, borderRadius: 999, borderWidth: 1,
+                  borderColor: on ? p.accent : p.border, backgroundColor: on ? p.accent + '22' : 'transparent' }}>
+                <Text style={{ color: on ? p.accent : p.textSecondary, fontSize: 12.5, fontWeight: '800' }}>{label}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+      {inUnits && per ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <Pressable onPress={() => setAmount((line.amount ?? 0) - 10)} accessibilityLabel="Less" hitSlop={6}
+            style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: p.card }}>
+            <Ionicons name="remove" size={18} color={p.accent} />
+          </Pressable>
+          <TextInput value={draft} keyboardType="decimal-pad" selectionColor={p.accent} maxLength={6}
+            onChangeText={(t) => {
+              const clean = t.replace(/[^0-9.]/g, '');
+              setDraft(clean);
+              const n = Number(clean);
+              if (n >= 1) onChange({ amount: Math.min(5000, n), servings: Math.min(5000, n) / per.value });
+            }}
+            onBlur={() => setAmount(Number(draft) || line.amount || per.value)}
+            accessibilityLabel={`Amount in ${per.unit}`}
+            style={{ width: 74, color: p.text, fontSize: 16, fontWeight: '800', textAlign: 'center', borderWidth: 1, borderColor: p.border,
+              borderRadius: 10, paddingVertical: 6, outlineStyle: 'none' } as never} />
+          <Text style={{ color: p.text, fontSize: 14, fontWeight: '700' }}>{per.unit}</Text>
+          <Pressable onPress={() => setAmount((line.amount ?? 0) + 10)} accessibilityLabel="More" hitSlop={6}
+            style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: p.card }}>
+            <Ionicons name="add" size={18} color={p.accent} />
+          </Pressable>
+          <Text style={{ color: p.textSecondary, fontSize: 12.5, flex: 1, minWidth: 120 }}>
+            = {servingsText(line.servings)} × {line.food.servingSize}
+          </Text>
+        </View>
+      ) : (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <Stepper value={line.servings} onChange={(v) => onChange({ servings: v, amount: null })} />
+          <Text style={{ color: p.textSecondary, fontSize: 12.5, flex: 1, minWidth: 120 }}>× {line.food.servingSize}</Text>
+        </View>
+      )}
     </View>
   );
 }
